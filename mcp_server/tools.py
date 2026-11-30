@@ -229,12 +229,39 @@ TOOLS: list[dict] = [
         "name": "getNetwork",
         "description": (
             "Snapshot of the entire workspace: every device, its interfaces "
-            "(with in_use flags), and every cable. Hidden ports (Console, "
-            "\"RS 232\", WIC serials) appear in interfaces once a cable "
-            "uses them. Call this before addLink or removeDevice when "
+            "(with in_use flags), and every cable. Each interface also "
+            "reports its link light (light: off, amber, green or blink; a "
+            "cabled port that is down shows 'off', drawn as a red triangle "
+            "on the canvas), portUp (status) and protocolUp (line "
+            "protocol); each connection has up=true only when both ends "
+            "have port and protocol up. Use these to check whether a link "
+            "is down, e.g. after shutdown or a powered-off device. Hidden ports "
+            "(Console, \"RS 232\", WIC serials) appear in interfaces once a "
+            "cable uses them. Call this before addLink or removeDevice when "
             "unsure of current state."
         ),
         "inputSchema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "getWorkspaceImage",
+        "description": (
+            "Screenshot of the Packet Tracer logical workspace, returned as "
+            "an image: devices, their labels, cables and link-light "
+            "triangles (green up, red down). Use it to look at "
+            "the topology the way a student sees it. For exact per-port "
+            "state prefer getNetwork."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "format": {
+                    "type": "string",
+                    "enum": ["PNG", "JPG"],
+                    "description": "Image format (default PNG).",
+                },
+            },
+            "required": [],
+        },
     },
     {
         "name": "getDeviceInfo",

@@ -73,6 +73,33 @@ function portOwnerName(port, fallbackMap) {
   return port ? fallbackMap[port.getName()] : null;
 }
 
+// Port.getLightStatus(): eOffLight=0, eAmberLight=1, eGreenLight=2, eBlink=3.
+var LIGHT_NAMES = ["off", "amber", "green", "blink"];
+
+// Link light and status of one port, as shown on the canvas. A field is
+// null when this port type does not report it.
+function portState(port) {
+  var state = { light: null, portUp: null, protocolUp: null };
+  try {
+    var light = port.getLightStatus();
+    state.light = LIGHT_NAMES[light] || String(light);
+  } catch (e) {}
+  try { state.portUp = port.isPortUp() === true; } catch (e2) {}
+  try { state.protocolUp = port.isProtocolUp() === true; } catch (e3) {}
+  return state;
+}
+
+function interfaceEntry(name, inUse, port) {
+  var state = portState(port);
+  return {
+    name: name,
+    in_use: inUse,
+    light: state.light,
+    portUp: state.portUp,
+    protocolUp: state.protocolUp,
+  };
+}
+
 // PT only records IOS commands while "Enable Logging" (Options ->
 // Preferences) is on, and only commands entered after that point. The
 // CommandLog object reports itself enabled even when that option is off,
@@ -815,7 +842,7 @@ getNetwork = function () {
           ifSet[pname] = true;
           var busy = inUseSet[deviceName + "|" + pname] === true
             || inUseSet["|" + pname] === true;
-          interfaces.push({ name: pname, in_use: busy });
+          interfaces.push(interfaceEntry(pname, busy, port));
         }
       }
 
@@ -842,23 +869,25 @@ getNetwork = function () {
       if (device1Name && device2Name) {
         var n1 = port1.getName();
         var n2 = port2.getName();
+        var s1 = portState(port1);
+        var s2 = portState(port2);
         connections.push({
           from: device1Name,
           fromInterface: n1,
           to: device2Name,
           toInterface: n2,
           type: lnk.getConnectionType(),
+          up: s1.portUp === true && s1.protocolUp === true
+            && s2.portUp === true && s2.protocolUp === true,
         });
         if (ifNameSets[device1Name] && !ifNameSets[device1Name][n1]) {
-          devices[deviceIndex[device1Name]].interfaces.push({
-            name: n1, in_use: true,
-          });
+          devices[deviceIndex[device1Name]].interfaces.push(
+            interfaceEntry(n1, true, port1));
           ifNameSets[device1Name][n1] = true;
         }
         if (ifNameSets[device2Name] && !ifNameSets[device2Name][n2]) {
-          devices[deviceIndex[device2Name]].interfaces.push({
-            name: n2, in_use: true,
-          });
+          devices[deviceIndex[device2Name]].interfaces.push(
+            interfaceEntry(n2, true, port2));
           ifNameSets[device2Name][n2] = true;
         }
       }
@@ -908,6 +937,55 @@ getDeviceInfo = function (deviceName) {
     };
   } catch (error) {
     return fail("Error getting device info", error);
+  }
+};
+
+var BASE64_CHARS =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+// The Script Module has no btoa, and getWorkspaceImage hands back an
+// array-like of signed bytes (-119 for 0x89), hence the & 0xFF.
+function bytesToBase64(bytes) {
+  var n = bytes.length;
+  var parts = [];
+  for (var i = 0; i < n; i += 3) {
+    var b0 = bytes[i] & 0xFF;
+    var b1 = i + 1 < n ? bytes[i + 1] & 0xFF : 0;
+    var b2 = i + 2 < n ? bytes[i + 2] & 0xFF : 0;
+    var triple = (b0 << 16) | (b1 << 8) | b2;
+    parts.push(
+      BASE64_CHARS.charAt((triple >> 18) & 63) +
+      BASE64_CHARS.charAt((triple >> 12) & 63) +
+      (i + 1 < n ? BASE64_CHARS.charAt((triple >> 6) & 63) : "=") +
+      (i + 2 < n ? BASE64_CHARS.charAt(triple & 63) : "=")
+    );
+  }
+  return parts.join("");
+}
+
+var IMAGE_MIME_TYPES = { PNG: "image/png", JPG: "image/jpeg" };
+
+getWorkspaceImage = function (format) {
+  try {
+    var fmt = String(format || "PNG").toUpperCase();
+    if (fmt === "JPEG") fmt = "JPG";
+    if (!IMAGE_MIME_TYPES[fmt]) {
+      return { success: false, error: "Unsupported image format: " + format + " (use PNG or JPG)" };
+    }
+    var bytes = ipc.appWindow().getActiveWorkspace().getLogicalWorkspace()
+      .getWorkspaceImage(fmt);
+    if (!bytes || !bytes.length) {
+      return { success: false, error: "Packet Tracer returned an empty workspace image" };
+    }
+    return {
+      success: true,
+      format: fmt,
+      mimeType: IMAGE_MIME_TYPES[fmt],
+      bytes: bytes.length,
+      data: bytesToBase64(bytes),
+    };
+  } catch (error) {
+    return fail("Error capturing workspace image", error);
   }
 };
 
