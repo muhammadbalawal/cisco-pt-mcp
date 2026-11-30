@@ -52,6 +52,10 @@ _EADDRINUSE = {errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", 10048)}
 # Bumped via env when long IOS command bursts exceed the default.
 TOOL_TIMEOUT_S = float(os.environ.get("CISCO_PT_MCP_TOOL_TIMEOUT", "60"))
 
+# Largest tool_result the plugin may send. engineio's 1 MB default is too
+# small for base64 workspace images of large topologies.
+MAX_MESSAGE_BYTES = 16 * 1024 * 1024
+
 
 class PTBridge:
     """Async Socket.IO server that proxies MCP tool calls to the PT plugin."""
@@ -72,6 +76,7 @@ class PTBridge:
             cors_allowed_origins="*",
             logger=False,
             engineio_logger=False,
+            max_http_buffer_size=MAX_MESSAGE_BYTES,
         )
         self._app = web.Application()
         self._sio.attach(self._app)

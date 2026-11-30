@@ -40,6 +40,25 @@ def _to_text_content(payload: Any) -> list[mcp_types.TextContent]:
     return [mcp_types.TextContent(type="text", text=text)]
 
 
+def _image_result(result: Any) -> list[mcp_types.TextContent | mcp_types.ImageContent]:
+    """Turn a getWorkspaceImage result into an image block plus its metadata.
+
+    The base64 is moved into the ImageContent block so it is not repeated
+    as text. Anything without image data falls back to plain text.
+    """
+    if not isinstance(result, dict):
+        return _to_text_content(result)
+    data = result.get("data")
+    mime = result.get("mimeType")
+    if result.get("success") is False or not isinstance(data, str) or not isinstance(mime, str):
+        return _to_text_content(result)
+    meta = {k: v for k, v in result.items() if k != "data"}
+    return [
+        mcp_types.ImageContent(type="image", data=data, mimeType=mime),
+        *_to_text_content(meta),
+    ]
+
+
 def _normalize_tool_arguments(arguments: Any) -> dict[str, Any]:
     """Ensure MCP tool arguments arrive as a JSON object."""
     if arguments is None:
@@ -66,7 +85,9 @@ def build_server(bridge: PTBridge) -> Server:
         return descriptors
 
     @app.call_tool()
-    async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.TextContent]:
+    async def call_tool(
+        name: str, arguments: dict[str, Any]
+    ) -> list[mcp_types.TextContent | mcp_types.ImageContent]:
         if name not in TOOLS_BY_NAME:
             return _to_text_content({"success": False, "error": f"unknown tool: {name}"})
 
@@ -96,6 +117,8 @@ def build_server(bridge: PTBridge) -> Server:
                     command=str(args.get("command", "")),
                     timeout_ms=args.get("timeoutMs") or 15000,
                 )
+            elif name == "getWorkspaceImage":
+                return _image_result(await bridge.call_tool(name, args))
             else:
                 result = await bridge.call_tool(name, args)
         except MCPRequestError as exc:

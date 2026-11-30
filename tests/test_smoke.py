@@ -17,7 +17,7 @@ EXPECTED_TOOLS = {
     "addDevice", "addModule", "addLink",
     "removeDevice", "removeLink",
     "configurePcIp", "configureIosDevice",
-    "getNetwork", "getDeviceInfo",
+    "getNetwork", "getDeviceInfo", "getWorkspaceImage",
     "setSimulationMode", "getSimulationStatus", "stepSimulation", "sendPdu",
     "renameDevice", "moveDevice", "setPower",
     "getPduResults", "getCommandLog",
@@ -83,6 +83,31 @@ def test_normalize_tool_arguments_accepts_none_and_dict():
 def test_normalize_tool_arguments_rejects_non_object():
     with pytest.raises(server.MCPRequestError, match="JSON object"):
         server._normalize_tool_arguments(["not", "a", "dict"])
+
+
+def test_image_result_returns_image_block_and_metadata():
+    data = "iVBORw0KGgo="
+    content = server._image_result({
+        "success": True, "format": "PNG", "mimeType": "image/png",
+        "bytes": 8, "data": data,
+    })
+    assert isinstance(content[0], mt.ImageContent)
+    assert content[0].data == data
+    assert content[0].mimeType == "image/png"
+    meta = json.loads(content[1].text)
+    assert meta == {"success": True, "format": "PNG", "mimeType": "image/png", "bytes": 8}
+
+
+def test_image_result_failure_is_text_only():
+    content = server._image_result({"success": False, "error": "unsupported tool: getWorkspaceImage"})
+    assert len(content) == 1
+    assert isinstance(content[0], mt.TextContent)
+    assert "unsupported tool" in content[0].text
+
+
+def test_bridge_accepts_large_tool_results():
+    b = bridge.PTBridge(host="127.0.0.1", port=17539)
+    assert b._sio.eio.max_http_buffer_size >= 16 * 1024 * 1024
 
 
 @pytest.mark.asyncio

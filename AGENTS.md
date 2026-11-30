@@ -1,0 +1,69 @@
+# AGENTS.md
+
+## What this is
+
+An MCP server (stdio) that lets AI clients drive a running Cisco Packet Tracer.
+
+```
+MCP client --stdio--> mcp_server (Python) --Socket.IO on 127.0.0.1:7531--> PT extension (JS) --> Packet Tracer
+```
+
+- `mcp_server/server.py`: MCP entry point (`cisco-pt-mcp` script). Logs go to stderr because stdout carries MCP framing.
+- `mcp_server/bridge.py`: `PTBridge`, the Socket.IO server. It sends `tool_call` `{tool_call_id, tool_name, tool_input}` and waits for the matching `tool_result`. Only one plugin is connected at a time.
+- `mcp_server/tools.py`: the tool schemas shown to MCP clients (`TOOLS`) and the internal-only ones (`_INTERNAL_TOOLS`).
+- `mcp_server/slots.py`, `pc.py`, `ios.py`: Python-side logic for `addModule`, `runPcCommand`, and `configureIosDevice`.
+- `extension/source/interface/interface.js`: the webview that connects to the bridge and runs `$se('runCode', 'return <fn>(<args>);')`.
+- `extension/source/userfunctions.js`: the functions that do the real work in Packet Tracer. Each one returns `{ success, ... }`.
+- `extension/source/runcode.js`: `runCode`, plus dev mode (`devReload`, `devCall`).
+- `extension/cisco-pt-mcp.pts`: the packaged extension that users install.
+
+## Tests
+
+```sh
+uv run --extra dev pytest
+```
+
+`tests/test_smoke.py` runs offline, so no Packet Tracer is needed.
+
+Live checks are in `tests/e2e_live.py`. They are not part of pytest. The script talks to the bridge directly, without an MCP client, so port 7531 must be free: close any MCP client that is running cisco-pt-mcp first. Then open PT with an empty workspace, open Extensions -> Packet Tracer MCP, and run:
+
+```sh
+uv run python tests/e2e_live.py [--cleanup]
+```
+
+To call a single extension function the same way, use `uv run python tests/pt_call.py <tool> ['<json args>']`. For example, `tests/pt_call.py devCall '{"name": "getWorkspaceImage", "args": ["PNG"]}'`. Image results are saved to `tests/.live/`, which is gitignored.
+
+## Adding a tool
+
+A tool name must be identical everywhere it appears:
+
+1. `mcp_server/tools.py`: add the schema to `TOOLS`. If MCP clients should not see it, add it to `_INTERNAL_TOOLS` instead.
+2. `extension/source/userfunctions.js`: add the function. Define it as a global assignment (`myTool = function (...) { ... }`), the same way the existing tools are written, and return `{ success, ... }`.
+3. `extension/source/interface/interface.js`: add the ordered argument names to `TOOL_ARGS`. Any tool missing from `TOOL_ARGS` fails with "unsupported tool".
+4. `tests/test_smoke.py`: add the name to `EXPECTED_TOOLS`.
+5. `README.md`: add a row to the Tools table.
+
+Tools that need logic on the Python side get a branch in `call_tool` in `server.py`. Every other tool is forwarded as-is through `bridge.call_tool`.
+
+## Dev mode (extension)
+
+Dev mode is off unless `cisco-pt-mcp-dev.json` exists in Packet Tracer's user folder (for example `~/Cisco Packet Tracer 9.0.1/cisco-pt-mcp-dev.json`) and contains:
+
+```json
+{"sourceDir": "/path/to/cisco-pt-mcp/extension/source"}
+```
+
+- `devReload()` re-evaluates `userfunctions.js` from `sourceDir`.
+- `devCall(name, args)` calls any extension function by name, which lets you test a new function before it is added to `TOOL_ARGS`.
+- Neither function is in `tools.py`, so MCP clients cannot call them. Call them through `PTBridge.call_tool`, the same way `e2e_live.py` does.
+- Only `userfunctions.js` hot-reloads. Changes to `runcode.js`, `interface.js`, `main.js`, and the other extension files have to be pasted into Packet Tracer by hand.
+
+## Releasing
+
+The version is set in both `pyproject.toml` and `mcp_server/__init__.py`, and a test checks that they match. Pushing a `v*` tag publishes to PyPI (`.github/workflows/publish.yml`).
+
+## Rules
+
+- Never edit `extension/cisco-pt-mcp.pts` by hand.
+- Keep changes small.
+- Run `uv run --extra dev pytest` before reporting anything as done.

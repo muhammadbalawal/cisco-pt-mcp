@@ -75,7 +75,8 @@ Click **Extensions → Packet Tracer MCP** to open the bridge window, then start
 | `setPower` | Power a device on or off |
 | `configurePcIp` | Set IP, subnet, gateway, DNS, or enable DHCP on a PC |
 | `configureIosDevice` | Run IOS CLI commands on a router or switch and return each command's output (config, `show`, `ping`, `traceroute`) |
-| `getNetwork` | Snapshot of all devices, interfaces, and cables |
+| `getNetwork` | Snapshot of all devices, interfaces, and cables, including each interface's link light, port status, and line protocol |
+| `getWorkspaceImage` | Screenshot of the logical workspace (PNG or JPG) so the agent can see the topology and link lights |
 | `getDeviceInfo` | Detailed view of a single device |
 | `setSimulationMode` | Switch between simulation and realtime mode |
 | `getSimulationStatus` | Query simulation state and frame count |

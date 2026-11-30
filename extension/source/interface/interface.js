@@ -158,6 +158,7 @@
     configureIosDevice:  ["deviceName", "commands", "save"],
     iosSession:          ["deviceName", "request"],
     getNetwork:          [],
+    getWorkspaceImage:   ["format"],
     getDeviceInfo:       ["deviceName"],
     setSimulationMode:   ["toSimMode"],
     getSimulationStatus: [],
