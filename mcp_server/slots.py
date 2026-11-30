@@ -54,7 +54,8 @@ async def call_add_module(bridge, args: dict) -> dict:
         result = await bridge.call_tool("addModule", call_args)
         tried.append(str(cand))
         if isinstance(result, dict) and result.get("success"):
-            result["slotUsed"] = cand
+            # Newer extensions report the path they actually used.
+            result.setdefault("slotUsed", cand)
             return result
         if isinstance(result, dict) and result.get("error"):
             last_error = str(result["error"])
@@ -67,8 +68,8 @@ async def call_add_module(bridge, args: dict) -> dict:
             f"{args.get('deviceName')}: every slot path failed. "
             f"'slot' is a path string, not a bare index — e.g. a WIC/HWIC "
             f"bay on a 2811 is \"0/0\" (verified live), sub-slots look like "
-            f"\"0/1\". Tried: {tried}. If none of these work, install the "
-            f"module by hand (device -> Physical tab)." + detail
+            f"\"0/1\". Tried: {tried}. Check that the bay is free and that "
+            f"the device supports this module." + detail
         ),
         "tried": tried,
     }

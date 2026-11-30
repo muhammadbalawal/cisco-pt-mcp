@@ -66,8 +66,7 @@ TOOLS: list[dict] = [
             "string — e.g. a WIC/HWIC bay on a 2811 is \"0/0\" (verified "
             "live: installs Serial0/0/0 + Serial0/0/1). If you pass a bare "
             "integer N, the paths \"N\", \"0/N\" and \"N/0\" are tried "
-            "automatically. Only very unusual devices may still need the "
-            "module dragged in by hand (device -> Physical tab)."
+            "automatically."
         ),
         "inputSchema": {
             "type": "object",
@@ -119,10 +118,10 @@ TOOLS: list[dict] = [
                         "the hidden ports \"RS 232\" (PC) and \"Console\" "
                         "(router) — they are not listed by getDeviceInfo but "
                         "connect fine by name; misspellings are retried "
-                        "automatically. 'serial' needs a WIC-2T/HWIC-2T/"
-                        "NIM-2T module installed by hand (Physical tab — "
-                        "bays are not API-exposed), then Serial0/x/y names "
-                        "are tried automatically. usb/custom_io/cellular/"
+                        "automatically. 'serial' needs a serial module on "
+                        "both devices: install one with addModule first "
+                        "(e.g. WIC-2T or HWIC-2T in slot \"0/0\"), then use "
+                        "the Serial0/x/y ports it adds. usb/custom_io/cellular/"
                         "octal are for IoT and end devices."
                     ),
                 },
@@ -186,8 +185,16 @@ TOOLS: list[dict] = [
     {
         "name": "configureIosDevice",
         "description": (
-            "Execute IOS commands on a router or switch. Commands run from "
-            "global config and are saved with 'write memory'."
+            "Run IOS commands on a router or switch and return the output of "
+            "each one. Commands are typed into the device console starting "
+            "from global config mode, so do not send 'enable' or 'configure "
+            "terminal'. Exec commands (show, ping, traceroute, write, copy, "
+            "clear, debug) work from here too: they are run with 'do' "
+            "automatically. Use this both to configure and to verify, e.g. "
+            "\"show ip interface brief\" or \"show ip route\". A command IOS "
+            "refuses is reported with rejected=true and its error text, and "
+            "success is false. The running config is saved afterwards unless "
+            "save is false."
         ),
         "inputSchema": {
             "type": "object",
@@ -196,6 +203,23 @@ TOOLS: list[dict] = [
                 "commands": {
                     "type": "string",
                     "description": "Newline-separated IOS commands.",
+                },
+                "save": {
+                    "type": "boolean",
+                    "description": (
+                        "Save the running config with 'write memory' when "
+                        "done (default true). Pass false for read-only "
+                        "checks such as show commands."
+                    ),
+                },
+                "commandTimeoutMs": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 120000,
+                    "description": (
+                        "Longest wait for one slow command such as ping or "
+                        "traceroute (default 30000)."
+                    ),
                 },
             },
             "required": ["deviceName", "commands"],
@@ -390,8 +414,8 @@ TOOLS: list[dict] = [
             "\"ping 192.168.1.2\", \"ipconfig\", \"telnet 192.168.0.1\") and "
             "return {success, output, prompt}. Long-running commands are "
             "polled until output settles and the C:\\> prompt returns, or "
-            "timeoutMs expires. Requires the updated PT extension — PC "
-            "command-line behavior is not yet verified on live PT."
+            "timeoutMs expires. Requires the current PT extension "
+            "(verified live on PT 8.0 and 9.0.1)."
         ),
         "inputSchema": {
             "type": "object",
@@ -452,8 +476,8 @@ TOOLS: list[dict] = [
                     "description": (
                         "Cables to create after devices exist. Same rules "
                         "as addLink: prefer 'auto'; console uses "
-                        "\"RS 232\"<->\"Console\"; serial needs a hand-"
-                        "installed WIC/HWIC module first."
+                        "\"RS 232\"<->\"Console\"; serial needs a serial "
+                        "module installed with addModule first."
                     ),
                     "items": {
                         "type": "object",
@@ -518,6 +542,11 @@ _INTERNAL_TOOLS: list[dict] = [
     {
         "name": "startPcCommand",
         "description": "Internal: start a PC Command Prompt command.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "iosSession",
+        "description": "Internal: one step of an IOS console session.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {

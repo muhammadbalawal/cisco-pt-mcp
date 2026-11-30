@@ -74,7 +74,7 @@ Click **Extensions → Packet Tracer MCP** to open the bridge window, then start
 | `moveDevice` | Reposition a device on the canvas |
 | `setPower` | Power a device on or off |
 | `configurePcIp` | Set IP, subnet, gateway, DNS, or enable DHCP on a PC |
-| `configureIosDevice` | Run IOS CLI commands on a router or switch |
+| `configureIosDevice` | Run IOS CLI commands on a router or switch and return each command's output (config, `show`, `ping`, `traceroute`) |
 | `getNetwork` | Snapshot of all devices, interfaces, and cables |
 | `getDeviceInfo` | Detailed view of a single device |
 | `setSimulationMode` | Switch between simulation and realtime mode |

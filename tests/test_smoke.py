@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import mcp.types as mt
 
-from mcp_server import __version__, bridge, pc, server, slots, tools
+from mcp_server import __version__, bridge, ios, pc, server, slots, tools
 
 
 EXPECTED_TOOLS = {
@@ -291,3 +291,133 @@ def test_package_version_matches_pyproject():
     match = re.search(r'^version = "([^"]+)"$', pyproject.read_text(), re.MULTILINE)
     assert match is not None, "version not found in pyproject.toml"
     assert __version__ == match.group(1)
+
+
+# --- configureIosDevice (console session) ---------------------------------
+
+
+class _IosBridge:
+    """Fake bridge that plays back scripted iosSession replies."""
+
+    def __init__(self, send_replies, reads=None, prepare=None):
+        self.send_replies = list(send_replies)
+        self.reads = list(reads or [])
+        self.prepare = prepare or {"success": True, "prompt": "R1(config)#"}
+        self.calls = []
+
+    async def call_tool(self, name, args):
+        self.calls.append((name, args))
+        if name != "iosSession":
+            return {"success": True, "legacy": True, "args": args}
+        op = args["request"]["op"]
+        if op == "prepare":
+            return self.prepare
+        if op == "send":
+            return self.send_replies.pop(0)
+        if op == "read":
+            return self.reads.pop(0)
+        if op == "abort":
+            return {"success": True}
+        if op == "finish":
+            return {"success": True, "saved": args["request"]["save"]}
+        raise AssertionError(op)
+
+    def ops(self):
+        return [a["request"]["op"] for n, a in self.calls if n == "iosSession"]
+
+
+def test_ios_split_commands():
+    assert ios.split_commands("a\nb\r\nc") == ["a", "b", "c"]
+    assert ios.split_commands(["a\nb", "c"]) == ["a", "b", "c"]
+    assert ios.split_commands(None) == []
+
+
+@pytest.mark.asyncio
+async def test_ios_runs_and_saves():
+    b = _IosBridge([{"success": True, "pending": None, "results": [
+        {"index": 0, "command": "hostname R1", "output": ""},
+        {"index": 1, "command": "show clock", "output": "*0:1:2 UTC"},
+    ]}])
+    res = await ios.configure_ios_device(b, "R1", "hostname R1\nshow clock")
+    assert res["success"] is True
+    assert res["saved"] is True
+    assert [r["command"] for r in res["results"]] == ["hostname R1", "show clock"]
+    assert b.ops() == ["prepare", "send", "finish"]
+
+
+@pytest.mark.asyncio
+async def test_ios_reports_rejected_commands():
+    b = _IosBridge([{"success": True, "pending": None, "results": [
+        {"index": 0, "command": "ip adress 1.1.1.1", "rejected": True,
+         "output": "% Invalid input detected at '^' marker."},
+        {"index": 1, "command": "no shutdown", "output": ""},
+    ]}])
+    res = await ios.configure_ios_device(b, "R1", "ip adress 1.1.1.1\nno shutdown", save=False)
+    assert res["success"] is False
+    assert "1 of 2" in res["error"]
+    assert res["saved"] is False
+    assert len(res["results"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_ios_waits_for_slow_command_then_continues():
+    pending = {"index": 0, "command": "ping 10.0.0.2", "sent": "do ping 10.0.0.2",
+               "promptBefore": "R1(config)#"}
+    b = _IosBridge(
+        [
+            {"success": True, "results": [], "pending": pending},
+            {"success": True, "pending": None, "results": [
+                {"index": 1, "command": "show clock", "output": "*0:1:2 UTC"}]},
+        ],
+        reads=[
+            {"success": True, "done": False, "output": "Sending 5"},
+            {"success": True, "done": True, "output": "Success rate is 100 percent (5/5)",
+             "prompt": "R1(config)#"},
+        ],
+    )
+    res = await ios.configure_ios_device(
+        b, "R1", "ping 10.0.0.2\nshow clock", save=False, poll_interval=0.01)
+    assert res["success"] is True
+    assert "100 percent" in res["results"][0]["output"]
+    assert res["results"][1]["command"] == "show clock"
+    assert b.ops() == ["prepare", "send", "read", "read", "send", "finish"]
+    # The second send resumes after the slow command.
+    sends = [a["request"] for n, a in b.calls if a["request"]["op"] == "send"]
+    assert [s["start"] for s in sends] == [0, 1]
+    # The read passes the pending marker back unchanged.
+    reads = [a["request"] for n, a in b.calls if a["request"]["op"] == "read"]
+    assert reads[0]["pending"] == pending
+
+
+@pytest.mark.asyncio
+async def test_ios_stops_a_command_that_never_finishes():
+    pending = {"index": 0, "command": "ping 9.9.9.9", "sent": "do ping 9.9.9.9",
+               "promptBefore": "R1(config)#"}
+    b = _IosBridge(
+        [{"success": True, "results": [], "pending": pending}],
+        reads=[{"success": True, "done": False, "output": "."}] * 50,
+    )
+    res = await ios.configure_ios_device(
+        b, "R1", "ping 9.9.9.9", save=False, command_timeout_ms=1000, poll_interval=0.2)
+    assert res["success"] is False
+    assert res["results"][0]["timedOut"] is True
+    assert "abort" in b.ops()
+    assert b.ops()[-1] == "finish"
+
+
+@pytest.mark.asyncio
+async def test_ios_prepare_failure_is_returned():
+    b = _IosBridge([], prepare={"success": False, "error": "Device R9 not found"})
+    res = await ios.configure_ios_device(b, "R9", "show clock")
+    assert res == {"success": False, "error": "Device R9 not found"}
+    assert b.ops() == ["prepare"]
+
+
+@pytest.mark.asyncio
+async def test_ios_falls_back_for_older_extensions():
+    b = _IosBridge([], prepare={"success": False, "error": "unsupported tool: iosSession"})
+    res = await ios.configure_ios_device(b, "R1", "hostname R1", save=False)
+    assert res["legacy"] is True
+    name, args = b.calls[-1]
+    assert name == "configureIosDevice"
+    assert args == {"deviceName": "R1", "commands": "hostname R1", "save": False}

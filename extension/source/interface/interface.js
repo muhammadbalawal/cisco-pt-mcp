@@ -155,7 +155,8 @@
     removeLink:          ["links"],
     configurePcIp:       ["deviceName", "dhcpEnabled", "ipaddress",
                           "subnetMask", "defaultGateway", "dnsServer"],
-    configureIosDevice:  ["deviceName", "commands"],
+    configureIosDevice:  ["deviceName", "commands", "save"],
+    iosSession:          ["deviceName", "request"],
     getNetwork:          [],
     getDeviceInfo:       ["deviceName"],
     setSimulationMode:   ["toSimMode"],
@@ -170,6 +171,10 @@
     startPcCommand:      ["deviceName", "command"],
     readPcOutput:        ["deviceName"],
     buildTopology:       ["devices", "links", "pcConfigs", "stopOnError"],
+    // Developer mode only (see runcode.js); both refuse to run unless the
+    // dev config file exists in Packet Tracer's user folder.
+    devReload:           [],
+    devCall:             ["name", "args"],
   };
 
   function buildPositionalArgs(tool, input) {

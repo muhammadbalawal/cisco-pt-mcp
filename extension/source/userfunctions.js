@@ -73,6 +73,40 @@ function portOwnerName(port, fallbackMap) {
   return port ? fallbackMap[port.getName()] : null;
 }
 
+// PT only records IOS commands while "Enable Logging" (Options ->
+// Preferences) is on, and only commands entered after that point. The
+// CommandLog object reports itself enabled even when that option is off,
+// so switch the option itself. Returns true when logging is on.
+function ensureCommandLogEnabled() {
+  var on = false;
+  var sources = [
+    function () { return ipc.options(); },
+    function () { return ipc.appWindow().getActiveFile().getOptions(); },
+  ];
+  for (var i = 0; i < sources.length; i++) {
+    try {
+      var opts = sources[i]();
+      if (!opts) continue;
+      if (!opts.isLoggingEnabled()) opts.setIsLoggingEnabled(true);
+      if (opts.isLoggingEnabled()) on = true;
+    } catch (e) {}
+  }
+  try {
+    var log = ipc.commandLog();
+    if (log.setEnabled && log.isEnabled && !log.isEnabled()) log.setEnabled(true);
+  } catch (e2) {}
+  return on;
+}
+
+// True when PT's "Enable Logging" option is already on.
+function isCommandLogOptionOn() {
+  try { return ipc.options().isLoggingEnabled() === true; } catch (e) { return false; }
+}
+
+// Device types PT places on its own and that are not part of the logical
+// topology (45 = Power Distribution Device, added automatically by PT 9).
+var HIDDEN_DEVICE_TYPES = { 45: true };
+
 addDevice = function (deviceName, deviceModel, x, y) {
   try {
     var deviceType = allDeviceTypes[deviceModel];
@@ -136,9 +170,19 @@ addModule = function (deviceName, slot, model) {
     // The API signature is addModule(string slotPath, ModuleType, model) —
     // the slot is a PATH string, not a bare index. Candidates: the given
     // slot plus every slot path discoverable in the device's module tree.
+    // A bare number N is also tried as "0/N" and "N/0" (a WIC bay on a
+    // 2811/2911 is "0/0", verified live on PT 8.0 and 9.0.1).
     var candidates = [];
+    var pushCandidate = function (path) {
+      if (candidates.indexOf(path) === -1) candidates.push(path);
+    };
     if (slot !== undefined && slot !== null && slot !== "") {
-      candidates.push(String(slot));
+      var slotText = String(slot).replace(/^\s+|\s+$/g, "");
+      pushCandidate(slotText);
+      if (/^\d+$/.test(slotText)) {
+        pushCandidate("0/" + slotText);
+        pushCandidate(slotText + "/0");
+      }
     }
     try {
       var root = device.getRootModule && device.getRootModule();
@@ -146,7 +190,7 @@ addModule = function (deviceName, slot, model) {
       for (var i = 0; i < mc; i++) {
         var child = root.getModuleAt(i);
         var path = child && child.getSlotPath ? child.getSlotPath() : null;
-        if (path) candidates.push(path);
+        if (path) pushCandidate(path);
       }
     } catch (e) {}
 
@@ -175,13 +219,14 @@ addModule = function (deviceName, slot, model) {
     if (result != true) {
       return {
         success: false,
-        error: "Failed to add module " + (model) + " to " + (deviceName) + " — every slot path tried was rejected (tried: " + candidates.join(", ") + "). The slot is a path string like \"0/0\"; install by hand only if the correct path was not among them (open the device -> Physical tab -> drag " + (model) + " into a free bay).",
+        error: "Failed to add module " + (model) + " to " + (deviceName) + " — every slot path tried was rejected (tried: " + candidates.join(", ") + "). The slot is a path string like \"0/0\" or \"0/1\"; check that the bay is free and that " + (deviceName) + " supports " + (model) + ".",
       };
     }
 
     return {
       success: true,
       message: "Module " + (model) + " added to " + (deviceName) + " slot " + usedPath,
+      slotUsed: usedPath,
     };
   } catch (error) {
     return fail("Error adding module", error);
@@ -264,7 +309,7 @@ addLink = function (
       if (linkType === "console" || linkType === "roll") {
         hint = ". Console cables use the hidden \"RS 232\" (PC) and \"Console\" (router) ports — both were already tried by name. If this still fails, connect the cable by hand in Packet Tracer.";
       } else if (linkType === "serial") {
-        hint = ". Serial links need a WIC-2T/HWIC-2T/NIM-2T module installed by hand (device Physical tab); module bays are not exposed by the PT API. Serial0/x/y port names were already tried.";
+        hint = ". Serial links need a serial module on both devices: install one with addModule first (for example WIC-2T or HWIC-2T in slot \"0/0\"), then use the Serial0/x/y ports it adds. Serial0/x/y port names were already tried.";
       }
       return {
         success: false,
@@ -327,38 +372,325 @@ configurePcIp = function (
   }
 };
 
-configureIosDevice = function (deviceName, commands) {
-  try {
-    var device = ipc.network().getDevice(deviceName);
+// ---------------------------------------------------------------------------
+// IOS console session.
+//
+// Commands are typed into the device's console line, the same way a person
+// would. Unlike Device.enterCommand(cmd, mode), this records them in PT's
+// command log and makes their output readable.
+//
+// Console calls return at once for ordinary commands. Slow ones (ping,
+// traceroute) keep printing afterwards, so the work is split into steps the
+// server drives: prepare -> send -> (read until done) -> send ... -> finish.
+// ---------------------------------------------------------------------------
 
-    if (!device) {
+// Commands that only exist in exec mode. From config mode they are run
+// with "do" so the session never has to leave config mode.
+var IOS_EXEC_WORDS = {
+  show: 1, ping: 1, traceroute: 1, write: 1, copy: 1, clear: 1,
+  debug: 1, undebug: 1, dir: 1, reload: 1,
+};
+
+function iosText(value) {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+function iosTrimRight(text) {
+  return text.replace(/\s+$/, "");
+}
+
+function iosIsConfigPrompt(prompt) {
+  return /\(config[^)]*\)#\s*$/.test(prompt);
+}
+
+// True once the command has finished: ignoring trailing blank lines and
+// syslog lines such as "%LINK-5-CHANGED: ...", the last line is the prompt.
+function iosOutputDone(output, prompt) {
+  var want = iosTrimRight(prompt).replace(/^\s+/, "");
+  if (!want || !/[>#]$/.test(want)) return false;
+  var lines = output.split("\n");
+  for (var i = lines.length - 1; i >= 0; i--) {
+    var line = lines[i].replace(/^\s+|\s+$/g, "");
+    if (!line) continue;
+    if (/^%[A-Z0-9_]+-\d+-[A-Z0-9_]+:/.test(line)) continue;
+    return line === want;
+  }
+  return false;
+}
+
+// Drop the echoed command and the trailing prompt from console output.
+function iosCleanOutput(output, sentLine, prompt) {
+  var text = output.replace(/\r/g, "")
+    .replace(/[ \t]*--More--[ \t]*[\b ]*/g, "");
+  var echo = iosTrimRight(sentLine);
+  if (echo && text.indexOf(echo) === 0) text = text.slice(echo.length);
+  var lines = text.split("\n");
+  var want = iosTrimRight(prompt).replace(/^\s+/, "");
+  for (var i = lines.length - 1; i >= 0; i--) {
+    var line = lines[i].replace(/^\s+|\s+$/g, "");
+    if (!line) { lines.splice(i, 1); continue; }
+    if (want && line === want) { lines.splice(i, 1); break; }
+    if (/^%[A-Z0-9_]+-\d+-[A-Z0-9_]+:/.test(line)) continue;
+    break;
+  }
+  return lines.join("\n").replace(/^\n+/, "").replace(/\s+$/, "");
+}
+
+// Console text from the echo of `sentLine` onwards. PT trims the start of
+// a console's buffer once it grows past roughly 9,000 characters, so a
+// remembered length cannot be trusted; find the echoed command instead
+// (the prompt followed by what was typed). `found` is false when even the
+// echo has been trimmed away, in which case the whole buffer is returned.
+function consoleOutputSince(cli, promptBefore, sentLine) {
+  var full = iosText(cli.getOutput());
+  var prompt = iosText(promptBefore);
+  var at = full.lastIndexOf(prompt + sentLine);
+  if (at >= 0) return { text: full.slice(at + prompt.length), found: true };
+  var trimmedPrompt = iosTrimRight(prompt);
+  at = full.lastIndexOf(trimmedPrompt + sentLine);
+  if (at >= 0) return { text: full.slice(at + trimmedPrompt.length), found: true };
+  return { text: full, found: false };
+}
+
+// Long output pauses at "--More--". Press space until it stops pausing and
+// return everything printed since the command was typed.
+function iosReadPaged(cli, promptBefore, sentLine) {
+  var since = consoleOutputSince(cli, promptBefore, sentLine);
+  for (var page = 0; page < 400 && /--More--\s*$/.test(since.text); page++) {
+    cli.enterChar(32, 0);
+    since = consoleOutputSince(cli, promptBefore, sentLine);
+  }
+  return since;
+}
+
+// IOS reports a refused command on a line starting with "% ".
+function iosRejected(output) {
+  return /(^|\n)% /.test(output);
+}
+
+function iosOpen(deviceName) {
+  var device = ipc.network().getDevice(deviceName);
+  if (!device) return { error: "Device " + deviceName + " not found" };
+  var cli = device.getCommandLine ? device.getCommandLine() : null;
+  if (!cli) return { error: "Device " + deviceName + " has no console" };
+  return { device: device, cli: cli };
+}
+
+// Wake the console and bring it to global config mode.
+function iosPrepare(deviceName) {
+  var opened = iosOpen(deviceName);
+  if (opened.error) return { success: false, error: opened.error };
+  var device = opened.device;
+  var cli = opened.cli;
+
+  ensureCommandLogEnabled();
+  try { if (device.skipBoot) device.skipBoot(); } catch (e) {}
+
+  for (var step = 0; step < 12; step++) {
+    var prompt = iosText(cli.getPrompt());
+    var mode = iosText(cli.getMode());
+
+    if (/^[A-Za-z]:\\/.test(prompt)) {
       return {
         success: false,
-        error: "Device " + (deviceName) + " not found",
+        error: deviceName + " is not an IOS device. Use runPcCommand for PCs, laptops and servers.",
       };
     }
+    if (/password/i.test(prompt)) {
+      cli.enterChar(3, 0);
+      return {
+        success: false,
+        error: deviceName + " is asking for a password, so the console could not reach config mode.",
+      };
+    }
+    if (/\[yes\/no\]/i.test(prompt)) { cli.enterCommand("no"); continue; }
+    if (mode === "logout" || !prompt) { cli.enterCommand(""); continue; }
+    if (iosIsConfigPrompt(prompt)) {
+      if (mode === "global") return { success: true, prompt: prompt };
+      cli.enterCommand("end");
+      continue;
+    }
+    if (/>\s*$/.test(prompt)) { cli.enterCommand("enable"); continue; }
+    if (/#\s*$/.test(prompt)) {
+      cli.enterCommand("configure terminal");
+      continue;
+    }
+    // Unknown prompt (a confirmation, a paused command...): cancel it.
+    cli.enterChar(3, 0);
+  }
+  return {
+    success: false,
+    error: "Could not reach config mode on " + deviceName +
+      " (console prompt: \"" + iosText(cli.getPrompt()) + "\")",
+  };
+}
 
-    device.skipBoot();
-    var commandsArray = commands.split("\n");
-    device.enterCommand("!", "global");
+// Run commands[start..] until the end, or until one is still printing.
+function iosSend(deviceName, commands, start) {
+  var opened = iosOpen(deviceName);
+  if (opened.error) return { success: false, error: opened.error };
+  var cli = opened.cli;
+  var results = [];
 
-    for (var c = 0; c < commandsArray.length; c++) {
-      var command = commandsArray[c];
-      if (command.trim()) {
-        device.enterCommand(command, "");
-      }
+  for (var i = start || 0; i < commands.length; i++) {
+    var command = iosText(commands[i]).replace(/^\s+|\s+$/g, "");
+    if (!command) continue;
+
+    var promptBefore = iosText(cli.getPrompt());
+    var inConfig = iosIsConfigPrompt(promptBefore);
+    var firstWord = command.split(/\s+/)[0].toLowerCase();
+
+    // The session is already in config mode, so these would only be
+    // rejected. Models habitually send them first.
+    if (inConfig && (/^en(a(b(l(e)?)?)?)?$/.test(command) ||
+                     /^conf(i(g(u(r(e)?)?)?)?)?\s+t(e(r(m(i(n(a(l)?)?)?)?)?)?)?$/.test(command))) {
+      results.push({ index: i, command: command, output: "", skipped: "already in config mode" });
+      continue;
     }
 
-    device.enterCommand("write memory", "enable");
+    var line = command;
+    if (inConfig && IOS_EXEC_WORDS[firstWord]) line = "do " + command;
 
-    return {
-      success: true,
-      message: "Configuration applied to " + (deviceName) + " (" + (commandsArray.length) + " commands)",
-    };
+    cli.enterCommand(line);
+    var since = iosReadPaged(cli, promptBefore, line);
+    var prompt = iosText(cli.getPrompt());
+
+    if (!iosOutputDone(since.text, prompt)) {
+      return {
+        success: true,
+        results: results,
+        pending: { index: i, command: command, sent: line, promptBefore: promptBefore },
+      };
+    }
+    var cleaned = iosCleanOutput(since.text, line, prompt);
+    var entry = { index: i, command: command, output: cleaned, prompt: prompt };
+    if (!since.found) entry.truncated = true;
+    if (iosRejected(cleaned)) entry.rejected = true;
+    results.push(entry);
+  }
+  return { success: true, results: results, pending: null };
+}
+
+// Output so far of a command that was still running when iosSend returned.
+function iosRead(deviceName, pending) {
+  var opened = iosOpen(deviceName);
+  if (opened.error) return { success: false, error: opened.error };
+  var cli = opened.cli;
+  var info = pending || {};
+  var sentLine = iosText(info.sent);
+  var since = iosReadPaged(cli, iosText(info.promptBefore), sentLine);
+  var prompt = iosText(cli.getPrompt());
+  var done = iosOutputDone(since.text, prompt);
+  var cleaned = iosCleanOutput(since.text, sentLine, done ? prompt : "");
+  return {
+    success: true,
+    done: done,
+    output: cleaned,
+    prompt: prompt,
+    truncated: !since.found,
+    rejected: iosRejected(cleaned),
+  };
+}
+
+// Stop a command that is still running (Ctrl+Shift+6, then Ctrl+C).
+function iosAbort(deviceName) {
+  var opened = iosOpen(deviceName);
+  if (opened.error) return { success: false, error: opened.error };
+  try { opened.cli.enterChar(30, 0); } catch (e) {}
+  try { opened.cli.enterChar(3, 0); } catch (e2) {}
+  return { success: true, prompt: iosText(opened.cli.getPrompt()) };
+}
+
+// Leave config mode and optionally save the running config.
+function iosFinish(deviceName, save) {
+  var opened = iosOpen(deviceName);
+  if (opened.error) return { success: false, error: opened.error };
+  var cli = opened.cli;
+  if (iosIsConfigPrompt(iosText(cli.getPrompt()))) cli.enterCommand("end");
+  var saved = false;
+  var saveOutput = "";
+  if (save !== false && /#\s*$/.test(iosText(cli.getPrompt()))) {
+    var promptBefore = iosText(cli.getPrompt());
+    cli.enterCommand("write memory");
+    saveOutput = iosCleanOutput(
+      consoleOutputSince(cli, promptBefore, "write memory").text,
+      "write memory", iosText(cli.getPrompt())
+    );
+    saved = /\[OK\]/.test(saveOutput);
+  }
+  return { success: true, saved: saved, saveOutput: saveOutput, prompt: iosText(cli.getPrompt()) };
+}
+
+// Single entry point used by the server; request.op picks the step.
+iosSession = function (deviceName, request) {
+  try {
+    var req = request || {};
+    if (req.op === "prepare") return iosPrepare(deviceName);
+    if (req.op === "send") return iosSend(deviceName, req.commands || [], req.start || 0);
+    if (req.op === "read") return iosRead(deviceName, req.pending);
+    if (req.op === "abort") return iosAbort(deviceName);
+    if (req.op === "finish") return iosFinish(deviceName, req.save);
+    return { success: false, error: "Unknown iosSession op: " + req.op };
+  } catch (error) {
+    return fail("IOS console error", error);
+  }
+};
+
+// One-call form: prepare, run every command, finish. A command that is
+// still printing when the call returns (ping, traceroute) is reported as
+// incomplete; the server uses iosSession instead so it can wait for those.
+configureIosDevice = function (deviceName, commands, save) {
+  try {
+    var prepared = iosPrepare(deviceName);
+    if (!prepared.success) return prepared;
+
+    var list = Array.isArray(commands) ? commands : iosText(commands).split("\n");
+    var results = [];
+    var start = 0;
+    while (start < list.length) {
+      var sent = iosSend(deviceName, list, start);
+      if (!sent.success) return sent;
+      results = results.concat(sent.results);
+      if (!sent.pending) break;
+      var partial = iosRead(deviceName, sent.pending);
+      results.push({
+        index: sent.pending.index,
+        command: sent.pending.command,
+        output: partial.output,
+        incomplete: !partial.done,
+      });
+      if (!partial.done) iosAbort(deviceName);
+      start = sent.pending.index + 1;
+    }
+
+    var finished = iosFinish(deviceName, save);
+    return iosSummary(deviceName, results, finished);
   } catch (error) {
     return fail("Error configuring IOS device", error);
   }
 };
+
+function iosSummary(deviceName, results, finished) {
+  var rejected = 0;
+  var ran = 0;
+  for (var i = 0; i < results.length; i++) {
+    if (results[i].skipped) continue;
+    ran++;
+    if (results[i].rejected) rejected++;
+  }
+  var summary = {
+    success: rejected === 0,
+    message: ran + " command(s) run on " + deviceName +
+      (rejected ? ", " + rejected + " rejected by IOS" : "") +
+      (finished && finished.saved ? "; configuration saved" : ""),
+    results: results,
+    saved: !!(finished && finished.saved),
+  };
+  if (rejected) {
+    summary.error = rejected + " of " + ran + " command(s) were rejected by IOS. See results[].output for the reason. The other commands were applied.";
+  }
+  return summary;
+}
 
 // PC Command Prompt support. Commands like `ping` run asynchronously for
 // several seconds while runCode calls are synchronous, so the work is
@@ -384,7 +716,11 @@ startPcCommand = function (deviceName, command) {
       var out = cli.getOutput();
       if (out) base = String(out).length;
     } catch (e) {}
-    pcCommandBaselines[deviceName] = base;
+    var promptBefore = "";
+    try { promptBefore = String(cli.getPrompt ? (cli.getPrompt() || "") : ""); } catch (e1) {}
+    pcCommandBaselines[deviceName] = {
+      base: base, promptBefore: promptBefore, command: String(command),
+    };
     cli.enterCommand(command);
     return { success: true, baseline: base };
   } catch (error) {
@@ -407,12 +743,31 @@ readPcOutput = function (deviceName) {
     }
     var full = "";
     try { full = String(cli.getOutput() || ""); } catch (e) {}
-    var base = pcCommandBaselines[deviceName] || 0;
+    // Long output (e.g. "ipconfig /all") pauses at "--More--". Page through
+    // it, otherwise the command never finishes and the next command's
+    // first character is swallowed as the keypress.
+    try {
+      for (var page = 0; page < 200 && /--More--\s*$/.test(full); page++) {
+        cli.enterChar(32, 0);
+        full = String(cli.getOutput() || "");
+      }
+    } catch (e3) {}
+    // PT trims the start of the buffer when it grows large, so prefer
+    // finding the echoed command over the remembered length.
+    var mark = pcCommandBaselines[deviceName] || { base: 0 };
+    var output;
+    var echo = mark.command ? (mark.promptBefore || "") + mark.command : "";
+    var at = echo ? full.lastIndexOf(echo) : -1;
+    if (at >= 0) {
+      output = full.slice(at + (mark.promptBefore || "").length);
+    } else {
+      output = full.length >= mark.base ? full.slice(mark.base) : full;
+    }
     var prompt = "";
     try { prompt = String(cli.getPrompt ? (cli.getPrompt() || "") : ""); } catch (e2) {}
     return {
       success: true,
-      output: full.slice(base),
+      output: output.replace(/[ \t]*--More--[ \t]*[\b ]*/g, ""),
       prompt: prompt,
     };
   } catch (error) {
@@ -446,6 +801,7 @@ getNetwork = function () {
     var ifNameSets = {};
     for (var i = 0; i < deviceCount; i++) {
       var device = ipc.network().getDeviceAt(i);
+      if (HIDDEN_DEVICE_TYPES[device.getType()]) continue;
       var deviceName = device.getName();
 
       var interfaces = [];
@@ -833,6 +1189,8 @@ getPduResults = function (types) {
 
 getCommandLog = function (deviceName, limit) {
   try {
+    var wasEnabled = isCommandLogOptionOn();
+    var loggingEnabled = ensureCommandLogEnabled();
     var log = ipc.commandLog();
     var total = log.getEntryCount();
     var cap = limit && limit > 0 ? Math.min(limit, 500) : 50;
@@ -854,7 +1212,15 @@ getCommandLog = function (deviceName, limit) {
 
     return {
       success: true,
-      result: { totalEntries: total, returned: entries.length, entries: entries },
+      result: {
+        totalEntries: total,
+        returned: entries.length,
+        entries: entries,
+        loggingEnabled: loggingEnabled,
+        note: wasEnabled
+          ? undefined
+          : "Command logging was off and has now been turned on. Only commands entered from now on are recorded.",
+      },
     };
   } catch (error) {
     return fail("Error getting command log", error);

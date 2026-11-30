@@ -15,6 +15,7 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 
 from .bridge import PTBridge
+from .ios import configure_ios_device
 from .lifecycle import orphan_watchdog
 from .pc import run_pc_command
 from .slots import call_add_module
@@ -80,6 +81,14 @@ def build_server(bridge: PTBridge) -> Server:
             args = _normalize_tool_arguments(arguments)
             if name == "addModule":
                 result = await call_add_module(bridge, args)
+            elif name == "configureIosDevice":
+                result = await configure_ios_device(
+                    bridge,
+                    device_name=str(args.get("deviceName", "")),
+                    commands=args.get("commands", ""),
+                    save=args.get("save", True) is not False,
+                    command_timeout_ms=args.get("commandTimeoutMs"),
+                )
             elif name == "runPcCommand":
                 result = await run_pc_command(
                     bridge,
