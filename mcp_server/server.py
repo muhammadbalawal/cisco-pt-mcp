@@ -50,7 +50,11 @@ def _image_result(result: Any) -> list[mcp_types.TextContent | mcp_types.ImageCo
         return _to_text_content(result)
     data = result.get("data")
     mime = result.get("mimeType")
-    if result.get("success") is False or not isinstance(data, str) or not isinstance(mime, str):
+    if (
+        result.get("success") is False
+        or not isinstance(data, str)
+        or not isinstance(mime, str)
+    ):
         return _to_text_content(result)
     meta = {k: v for k, v in result.items() if k != "data"}
     return [
@@ -89,7 +93,9 @@ def build_server(bridge: PTBridge) -> Server:
         name: str, arguments: dict[str, Any]
     ) -> list[mcp_types.TextContent | mcp_types.ImageContent]:
         if name not in TOOLS_BY_NAME:
-            return _to_text_content({"success": False, "error": f"unknown tool: {name}"})
+            return _to_text_content(
+                {"success": False, "error": f"unknown tool: {name}"}
+            )
 
         # First call also covers the "PT not yet running" warmup window.
         if not bridge.is_connected:

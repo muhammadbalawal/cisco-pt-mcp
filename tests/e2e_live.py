@@ -38,7 +38,9 @@ def show(title: str, result: dict) -> None:
     ok = isinstance(result, dict) and result.get("success", True) is not False
     if not ok:
         failed += 1
-    print(f"[{'ok ' if ok else 'ERR'}] {title}: {json.dumps(result, default=str)[:600]}")
+    print(
+        f"[{'ok ' if ok else 'ERR'}] {title}: {json.dumps(result, default=str)[:600]}"
+    )
 
 
 async def call(bridge: PTBridge, tool: str, args: dict) -> dict:
@@ -52,7 +54,11 @@ def port_names(result: dict, prefix: str) -> list[str]:
     dev = (result or {}).get("result", {}).get("device", {})
     ifaces = dev.get("interfaces", [])
     names = [i["name"] for i in ifaces if i["name"].startswith(prefix)]
-    free = [i["name"] for i in ifaces if i["name"].startswith(prefix) and not i.get("in_use")]
+    free = [
+        i["name"]
+        for i in ifaces
+        if i["name"].startswith(prefix) and not i.get("in_use")
+    ]
     return free or names
 
 
@@ -89,8 +95,9 @@ def link_summary(net: dict, ends: list[tuple[str, str]]) -> dict:
     return out
 
 
-async def wait_for_link(bridge: PTBridge, ends: list[tuple[str, str]],
-                        want_up: bool, timeout_s: float = 90) -> dict:
+async def wait_for_link(
+    bridge: PTBridge, ends: list[tuple[str, str]], want_up: bool, timeout_s: float = 90
+) -> dict:
     """Poll getNetwork until both ends match want_up (lights included)."""
     want_light = "green" if want_up else "off"
     deadline = time.monotonic() + timeout_s
@@ -98,8 +105,11 @@ async def wait_for_link(bridge: PTBridge, ends: list[tuple[str, str]],
         net = await bridge.call_tool("getNetwork", {})
         summary = link_summary(net, ends)
         ends_ok = all(
-            s["portUp"] is want_up and s["protocolUp"] is want_up and s["light"] == want_light
-            for k, s in summary.items() if k != "connection up"
+            s["portUp"] is want_up
+            and s["protocolUp"] is want_up
+            and s["light"] == want_light
+            for k, s in summary.items()
+            if k != "connection up"
         )
         if ends_ok and summary["connection up"] is want_up:
             return summary
@@ -114,7 +124,8 @@ async def screenshot(bridge: PTBridge, name: str) -> bytes:
     if "unsupported tool" in str(result.get("error", "")):
         # interface.js in PT predates getWorkspaceImage; reach it via devCall.
         result = await bridge.call_tool(
-            "devCall", {"name": "getWorkspaceImage", "args": ["PNG"]})
+            "devCall", {"name": "getWorkspaceImage", "args": ["PNG"]}
+        )
     data = result.get("data")
     if not result.get("success") or not isinstance(data, str):
         check(False, f"screenshot {name}", result)
@@ -124,8 +135,11 @@ async def screenshot(bridge: PTBridge, name: str) -> bytes:
     path = LIVE_DIR / f"{name}.png"
     path.write_bytes(png)
     width, height = struct.unpack(">II", png[16:24]) if len(png) >= 24 else (0, 0)
-    check(png.startswith(PNG_SIGNATURE) and width > 0 and height > 0,
-          f"screenshot {name}", f"{width}x{height}, {len(png)} bytes -> {path}")
+    check(
+        png.startswith(PNG_SIGNATURE) and width > 0 and height > 0,
+        f"screenshot {name}",
+        f"{width}x{height}, {len(png)} bytes -> {path}",
+    )
     return png
 
 
@@ -133,10 +147,17 @@ async def link_state_and_screenshots(bridge: PTBridge) -> None:
     """Bring R1-SW1 up, break it with shutdown, check link state + images."""
     print("\n-- link state + screenshots --")
     r1_sw1 = [("R1", "GigabitEthernet0/0"), ("SW1", "GigabitEthernet0/1")]
-    await call(bridge, "addLink", {
-        "device1Name": "R1", "device1Interface": "GigabitEthernet0/0",
-        "device2Name": "SW1", "device2Interface": "GigabitEthernet0/1",
-        "linkType": "auto"})
+    await call(
+        bridge,
+        "addLink",
+        {
+            "device1Name": "R1",
+            "device1Interface": "GigabitEthernet0/0",
+            "device2Name": "SW1",
+            "device2Interface": "GigabitEthernet0/1",
+            "linkType": "auto",
+        },
+    )
 
     net = await bridge.call_tool("getNetwork", {})
     probe = find_iface(net, "R1", "GigabitEthernet0/0") or {}
@@ -145,50 +166,74 @@ async def link_state_and_screenshots(bridge: PTBridge) -> None:
         return
 
     res = await configure_ios_device(
-        bridge, device_name="R1",
-        commands="interface GigabitEthernet0/0\nno shutdown", save=False)
+        bridge,
+        device_name="R1",
+        commands="interface GigabitEthernet0/0\nno shutdown",
+        save=False,
+    )
     check(res.get("success") is True, "R1 Gi0/0 no shutdown")
     up = await wait_for_link(bridge, r1_sw1, want_up=True)
-    check(up["connection up"] is True and all(
-        v["light"] == "green" for k, v in up.items() if k != "connection up"),
-        "R1-SW1 up and green", json.dumps(up))
+    check(
+        up["connection up"] is True
+        and all(v["light"] == "green" for k, v in up.items() if k != "connection up"),
+        "R1-SW1 up and green",
+        json.dumps(up),
+    )
     up_png = await screenshot(bridge, "up")
 
     res = await configure_ios_device(
-        bridge, device_name="R1",
-        commands="interface GigabitEthernet0/0\nshutdown", save=False)
+        bridge,
+        device_name="R1",
+        commands="interface GigabitEthernet0/0\nshutdown",
+        save=False,
+    )
     check(res.get("success") is True, "R1 Gi0/0 shutdown")
     down = await wait_for_link(bridge, r1_sw1, want_up=False, timeout_s=30)
-    check(down["connection up"] is False
-          and down["R1 GigabitEthernet0/0"]["portUp"] is False
-          and down["R1 GigabitEthernet0/0"]["protocolUp"] is False
-          and down["SW1 GigabitEthernet0/1"]["portUp"] is False,
-          "R1-SW1 reported down after shutdown", json.dumps(down))
+    check(
+        down["connection up"] is False
+        and down["R1 GigabitEthernet0/0"]["portUp"] is False
+        and down["R1 GigabitEthernet0/0"]["protocolUp"] is False
+        and down["SW1 GigabitEthernet0/1"]["portUp"] is False,
+        "R1-SW1 reported down after shutdown",
+        json.dumps(down),
+    )
     down_png = await screenshot(bridge, "down")
-    check(bool(up_png) and bool(down_png) and up_png != down_png,
-          "up.png and down.png differ")
+    check(
+        bool(up_png) and bool(down_png) and up_png != down_png,
+        "up.png and down.png differ",
+    )
 
     pc2_sw1 = [("PC2", "FastEthernet0"), ("SW1", "FastEthernet0/2")]
     await call(bridge, "setPower", {"deviceName": "PC2", "power": False})
     off = await wait_for_link(bridge, pc2_sw1, want_up=False, timeout_s=30)
-    check(off["connection up"] is False and off["SW1 FastEthernet0/2"]["portUp"] is False,
-          "PC2-SW1 reported down with PC2 powered off", json.dumps(off))
+    check(
+        off["connection up"] is False and off["SW1 FastEthernet0/2"]["portUp"] is False,
+        "PC2-SW1 reported down with PC2 powered off",
+        json.dumps(off),
+    )
     await screenshot(bridge, "pc2-off")
     await call(bridge, "setPower", {"deviceName": "PC2", "power": True})
 
     res = await configure_ios_device(
-        bridge, device_name="R1",
-        commands="interface GigabitEthernet0/0\nno shutdown", save=False)
+        bridge,
+        device_name="R1",
+        commands="interface GigabitEthernet0/0\nno shutdown",
+        save=False,
+    )
     restored = await wait_for_link(bridge, r1_sw1, want_up=True)
-    check(restored["connection up"] is True, "R1-SW1 up again after no shutdown",
-          json.dumps(restored))
+    check(
+        restored["connection up"] is True,
+        "R1-SW1 up again after no shutdown",
+        json.dumps(restored),
+    )
 
 
 async def main() -> int:
     global failed
     parser = argparse.ArgumentParser()
-    parser.add_argument("--cleanup", action="store_true",
-                        help="remove the test devices at the end")
+    parser.add_argument(
+        "--cleanup", action="store_true", help="remove the test devices at the end"
+    )
     args = parser.parse_args()
 
     bridge = PTBridge()
@@ -212,35 +257,62 @@ async def main() -> int:
         await call(bridge, "getNetwork", {})
 
         # 1) buildTopology: devices + links + PC IP in one call.
-        await call(bridge, "buildTopology", {
-            "devices": [
-                {"deviceName": "SW1", "deviceModel": "2960-24TT", "x": 300, "y": 220},
-                {"deviceName": "PC1", "deviceModel": "PC-PT", "x": 120, "y": 340},
-                {"deviceName": "PC2", "deviceModel": "PC-PT", "x": 480, "y": 340},
-                {"deviceName": "R1", "deviceModel": "2911", "x": 300, "y": 80},
-                {"deviceName": "R2", "deviceModel": "2911", "x": 620, "y": 80},
-            ],
-            "links": [
-                {"device1Name": "PC1", "device1Interface": "FastEthernet0",
-                 "device2Name": "SW1", "device2Interface": "FastEthernet0/1",
-                 "linkType": "auto"},
-                {"device1Name": "PC2", "device1Interface": "FastEthernet0",
-                 "device2Name": "SW1", "device2Interface": "FastEthernet0/2",
-                 "linkType": "straight"},
-            ],
-            "pcConfigs": [
-                {"deviceName": "PC1", "ipaddress": "192.168.1.10",
-                 "subnetMask": "255.255.255.0", "defaultGateway": "192.168.1.1"},
-            ],
-        })
+        await call(
+            bridge,
+            "buildTopology",
+            {
+                "devices": [
+                    {
+                        "deviceName": "SW1",
+                        "deviceModel": "2960-24TT",
+                        "x": 300,
+                        "y": 220,
+                    },
+                    {"deviceName": "PC1", "deviceModel": "PC-PT", "x": 120, "y": 340},
+                    {"deviceName": "PC2", "deviceModel": "PC-PT", "x": 480, "y": 340},
+                    {"deviceName": "R1", "deviceModel": "2911", "x": 300, "y": 80},
+                    {"deviceName": "R2", "deviceModel": "2911", "x": 620, "y": 80},
+                ],
+                "links": [
+                    {
+                        "device1Name": "PC1",
+                        "device1Interface": "FastEthernet0",
+                        "device2Name": "SW1",
+                        "device2Interface": "FastEthernet0/1",
+                        "linkType": "auto",
+                    },
+                    {
+                        "device1Name": "PC2",
+                        "device1Interface": "FastEthernet0",
+                        "device2Name": "SW1",
+                        "device2Interface": "FastEthernet0/2",
+                        "linkType": "straight",
+                    },
+                ],
+                "pcConfigs": [
+                    {
+                        "deviceName": "PC1",
+                        "ipaddress": "192.168.1.10",
+                        "subnetMask": "255.255.255.0",
+                        "defaultGateway": "192.168.1.1",
+                    },
+                ],
+            },
+        )
 
         # 2) console cable PC1 <-> R1. Console/RS232 ports are hidden from
         # getPortCount but createLink resolves them by name ("RS 232" on the
         # PC, "Console" on the router) — addLink also retries misspellings.
-        console_link = await bridge.call_tool("addLink", {
-            "device1Name": "PC1", "device1Interface": "RS 232",
-            "device2Name": "R1", "device2Interface": "Console",
-            "linkType": "console"})
+        console_link = await bridge.call_tool(
+            "addLink",
+            {
+                "device1Name": "PC1",
+                "device1Interface": "RS 232",
+                "device2Name": "R1",
+                "device2Interface": "Console",
+                "linkType": "console",
+            },
+        )
         if console_link.get("success"):
             print(f"[ok ] console link: {console_link}")
         else:
@@ -251,30 +323,44 @@ async def main() -> int:
         # fallback should still connect it (would be a duplicate cable, so
         # only run if step 2 failed and report instead of counting).
         if not console_link.get("success"):
-            retry = await bridge.call_tool("addLink", {
-                "device1Name": "PC1", "device1Interface": "RS232",
-                "device2Name": "R1", "device2Interface": "Console",
-                "linkType": "console"})
+            retry = await bridge.call_tool(
+                "addLink",
+                {
+                    "device1Name": "PC1",
+                    "device1Interface": "RS232",
+                    "device2Name": "R1",
+                    "device2Interface": "Console",
+                    "linkType": "console",
+                },
+            )
             print(f"[..] console retry with 'RS232': {retry}")
 
         # 3) serial cable on ethernet ports — must FAIL with the new hint.
         print("-- deliberate failure: serial cable on copper ports --")
-        bad = await bridge.call_tool("addLink", {
-            "device1Name": "R1", "device1Interface": "GigabitEthernet0/0",
-            "device2Name": "R2", "device2Interface": "GigabitEthernet0/0",
-            "linkType": "serial"})
+        bad = await bridge.call_tool(
+            "addLink",
+            {
+                "device1Name": "R1",
+                "device1Interface": "GigabitEthernet0/0",
+                "device2Name": "R2",
+                "device2Interface": "GigabitEthernet0/0",
+                "linkType": "serial",
+            },
+        )
         if bad.get("success"):
             failed += 1
             print("[ERR] expected this link to fail but it succeeded")
         else:
-            print(f"[ok ] addLink correctly rejected: "
-                  f"{str(bad.get('error'))[:300]}")
+            print(f"[ok ] addLink correctly rejected: {str(bad.get('error'))[:300]}")
 
         # 4) install WIC-2T on both routers, then a real serial link.
         for router in ("R1", "R2"):
             for slot in range(4):
-                res = await call(bridge, "addModule", {
-                    "deviceName": router, "slot": slot, "model": "WIC-2T"})
+                res = await call(
+                    bridge,
+                    "addModule",
+                    {"deviceName": router, "slot": slot, "model": "WIC-2T"},
+                )
                 if res.get("success"):
                     break
             else:
@@ -285,24 +371,39 @@ async def main() -> int:
         r2 = await call(bridge, "getDeviceInfo", {"deviceName": "R2"})
         r1_se, r2_se = port_names(r1, "Serial"), port_names(r2, "Serial")
         if r1_se and r2_se:
-            await call(bridge, "addLink", {
-                "device1Name": "R1", "device1Interface": r1_se[0],
-                "device2Name": "R2", "device2Interface": r2_se[0],
-                "linkType": "serial"})
+            await call(
+                bridge,
+                "addLink",
+                {
+                    "device1Name": "R1",
+                    "device1Interface": r1_se[0],
+                    "device2Name": "R2",
+                    "device2Interface": r2_se[0],
+                    "linkType": "serial",
+                },
+            )
         else:
             # No serial ports enumerated — either no module was installed or
             # the serial ports are hidden too. addLink retries hidden
             # Serial0/x/y names itself; without a module it must still fail,
             # but with the "install a module" hint.
-            se = await bridge.call_tool("addLink", {
-                "device1Name": "R1", "device1Interface": "Serial0/0/0",
-                "device2Name": "R2", "device2Interface": "Serial0/0/0",
-                "linkType": "serial"})
+            se = await bridge.call_tool(
+                "addLink",
+                {
+                    "device1Name": "R1",
+                    "device1Interface": "Serial0/0/0",
+                    "device2Name": "R2",
+                    "device2Interface": "Serial0/0/0",
+                    "linkType": "serial",
+                },
+            )
             if se.get("success"):
                 print(f"[ok ] serial link via hidden names: {se}")
             else:
-                print(f"[ok ] serial correctly needs a module: "
-                      f"{str(se.get('error'))[:200]}")
+                print(
+                    f"[ok ] serial correctly needs a module: "
+                    f"{str(se.get('error'))[:200]}"
+                )
 
         await link_state_and_screenshots(bridge)
 
@@ -311,8 +412,10 @@ async def main() -> int:
         if args.cleanup:
             await call(bridge, "removeDevice", {"deviceNames": DEVICE_NAMES})
 
-        print(f"\ndone — {failed} failure(s). "
-              f"{'Left devices in workspace.' if not args.cleanup else 'Cleaned up.'}")
+        print(
+            f"\ndone — {failed} failure(s). "
+            f"{'Left devices in workspace.' if not args.cleanup else 'Cleaned up.'}"
+        )
         return 1 if failed else 0
     finally:
         await bridge.stop()

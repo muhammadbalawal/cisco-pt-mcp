@@ -7,21 +7,33 @@ import json
 import re
 from pathlib import Path
 
-import pytest
 import mcp.types as mt
+import pytest
 
 from mcp_server import __version__, bridge, ios, pc, server, slots, tools
 
-
 EXPECTED_TOOLS = {
-    "addDevice", "addModule", "addLink",
-    "removeDevice", "removeLink",
-    "configurePcIp", "configureIosDevice",
-    "getNetwork", "getDeviceInfo", "getWorkspaceImage",
-    "setSimulationMode", "getSimulationStatus", "stepSimulation", "sendPdu",
-    "renameDevice", "moveDevice", "setPower",
-    "getPduResults", "getCommandLog",
-    "buildTopology", "runPcCommand",
+    "addDevice",
+    "addModule",
+    "addLink",
+    "removeDevice",
+    "removeLink",
+    "configurePcIp",
+    "configureIosDevice",
+    "getNetwork",
+    "getDeviceInfo",
+    "getWorkspaceImage",
+    "setSimulationMode",
+    "getSimulationStatus",
+    "stepSimulation",
+    "sendPdu",
+    "renameDevice",
+    "moveDevice",
+    "setPower",
+    "getPduResults",
+    "getCommandLog",
+    "buildTopology",
+    "runPcCommand",
 }
 
 
@@ -29,7 +41,10 @@ def test_tool_set_complete():
     names = {t["name"] for t in tools.TOOLS}
     assert names == EXPECTED_TOOLS
     assert tools.TOOLS_BY_NAME["addDevice"]["inputSchema"]["required"] == [
-        "deviceName", "deviceModel", "x", "y",
+        "deviceName",
+        "deviceModel",
+        "x",
+        "y",
     ]
 
 
@@ -43,7 +58,9 @@ def test_schemas_serializable():
 
 def test_schemas_accepted_by_mcp_types():
     descriptors = [
-        mt.Tool(name=t["name"], description=t["description"], inputSchema=t["inputSchema"])
+        mt.Tool(
+            name=t["name"], description=t["description"], inputSchema=t["inputSchema"]
+        )
         for t in tools.TOOLS
     ]
     assert len(descriptors) == len(EXPECTED_TOOLS)
@@ -87,19 +104,31 @@ def test_normalize_tool_arguments_rejects_non_object():
 
 def test_image_result_returns_image_block_and_metadata():
     data = "iVBORw0KGgo="
-    content = server._image_result({
-        "success": True, "format": "PNG", "mimeType": "image/png",
-        "bytes": 8, "data": data,
-    })
+    content = server._image_result(
+        {
+            "success": True,
+            "format": "PNG",
+            "mimeType": "image/png",
+            "bytes": 8,
+            "data": data,
+        }
+    )
     assert isinstance(content[0], mt.ImageContent)
     assert content[0].data == data
     assert content[0].mimeType == "image/png"
     meta = json.loads(content[1].text)
-    assert meta == {"success": True, "format": "PNG", "mimeType": "image/png", "bytes": 8}
+    assert meta == {
+        "success": True,
+        "format": "PNG",
+        "mimeType": "image/png",
+        "bytes": 8,
+    }
 
 
 def test_image_result_failure_is_text_only():
-    content = server._image_result({"success": False, "error": "unsupported tool: getWorkspaceImage"})
+    content = server._image_result(
+        {"success": False, "error": "unsupported tool: getWorkspaceImage"}
+    )
     assert len(content) == 1
     assert isinstance(content[0], mt.TextContent)
     assert "unsupported tool" in content[0].text
@@ -116,9 +145,13 @@ async def test_bridge_rejects_malformed_tool_result_payload():
     future = asyncio.get_running_loop().create_future()
     b._pending["tc-1"] = future
 
-    await b._sio.handlers["/"]["tool_result"]("sid", {"tool_call_id": "tc-1", "result": "bad"})
+    await b._sio.handlers["/"]["tool_result"](
+        "sid", {"tool_call_id": "tc-1", "result": "bad"}
+    )
 
-    with pytest.raises(bridge.PTBridgeProtocolError, match="'result' must be an object"):
+    with pytest.raises(
+        bridge.PTBridgeProtocolError, match="'result' must be an object"
+    ):
         await future
 
 
@@ -130,7 +163,9 @@ async def test_bridge_rejects_missing_result_field():
 
     await b._sio.handlers["/"]["tool_result"]("sid", {"tool_call_id": "tc-2"})
 
-    with pytest.raises(bridge.PTBridgeProtocolError, match="missing required field 'result'"):
+    with pytest.raises(
+        bridge.PTBridgeProtocolError, match="missing required field 'result'"
+    ):
         await future
 
 
@@ -140,10 +175,13 @@ async def test_bridge_decodes_string_result_payload():
     future = asyncio.get_running_loop().create_future()
     b._pending["tc-3"] = future
 
-    await b._sio.handlers["/"]["tool_result"]("sid", {
-        "tool_call_id": "tc-3",
-        "result": json.dumps({"success": True, "message": "ok"}),
-    })
+    await b._sio.handlers["/"]["tool_result"](
+        "sid",
+        {
+            "tool_call_id": "tc-3",
+            "result": json.dumps({"success": True, "message": "ok"}),
+        },
+    )
 
     assert await future == {"success": True, "message": "ok"}
 
@@ -154,10 +192,13 @@ async def test_bridge_decodes_double_encoded_result():
     future = asyncio.get_running_loop().create_future()
     b._pending["tc-4"] = future
 
-    await b._sio.handlers["/"]["tool_result"]("sid", {
-        "tool_call_id": "tc-4",
-        "result": json.dumps(json.dumps({"success": True})),
-    })
+    await b._sio.handlers["/"]["tool_result"](
+        "sid",
+        {
+            "tool_call_id": "tc-4",
+            "result": json.dumps(json.dumps({"success": True})),
+        },
+    )
 
     assert await future == {"success": True}
 
@@ -168,10 +209,17 @@ async def test_bridge_collapses_runcode_envelope():
     future = asyncio.get_running_loop().create_future()
     b._pending["tc-5"] = future
 
-    await b._sio.handlers["/"]["tool_result"]("sid", {
-        "tool_call_id": "tc-5",
-        "result": {"success": True, "result": {"deviceCount": 0}, "code": "return getNetwork();"},
-    })
+    await b._sio.handlers["/"]["tool_result"](
+        "sid",
+        {
+            "tool_call_id": "tc-5",
+            "result": {
+                "success": True,
+                "result": {"deviceCount": 0},
+                "code": "return getNetwork();",
+            },
+        },
+    )
 
     assert await future == {"deviceCount": 0}
 
@@ -205,7 +253,9 @@ async def test_add_module_retries_slot_paths():
         return {"success": False, "error": "nope"}
 
     b = _FakeBridge({"addModule": handler})
-    res = await slots.call_add_module(b, {"deviceName": "R1", "slot": 1, "model": "WIC-2T"})
+    res = await slots.call_add_module(
+        b, {"deviceName": "R1", "slot": 1, "model": "WIC-2T"}
+    )
     assert res["success"] is True
     assert res["slotUsed"] == "0/1"
     assert [a["slot"] for _, a in b.calls] == ["1", "0/1"]
@@ -214,7 +264,9 @@ async def test_add_module_retries_slot_paths():
 @pytest.mark.asyncio
 async def test_add_module_all_candidates_fail():
     b = _FakeBridge({"addModule": lambda args: {"success": False, "error": "nope"}})
-    res = await slots.call_add_module(b, {"deviceName": "R1", "slot": 1, "model": "WIC-2T"})
+    res = await slots.call_add_module(
+        b, {"deviceName": "R1", "slot": 1, "model": "WIC-2T"}
+    )
     assert res["success"] is False
     assert res["tried"] == ["1", "0/1", "1/0"]
     assert "0/1" in res["error"] and '"0/0"' in res["error"]
@@ -224,7 +276,9 @@ async def test_add_module_all_candidates_fail():
 @pytest.mark.asyncio
 async def test_add_module_explicit_path_single_attempt():
     b = _FakeBridge({"addModule": lambda args: {"success": False, "error": "nope"}})
-    res = await slots.call_add_module(b, {"deviceName": "R1", "slot": "0/2", "model": "WIC-2T"})
+    res = await slots.call_add_module(
+        b, {"deviceName": "R1", "slot": "0/2", "model": "WIC-2T"}
+    )
     assert res["tried"] == ["0/2"]
     assert len(b.calls) == 1
 
@@ -237,13 +291,19 @@ async def test_run_pc_command_polls_until_stable():
     def read(_args):
         return {"success": True, "output": next(outputs, done), "prompt": "C:\\>"}
 
-    b = _FakeBridge({
-        "startPcCommand": lambda _a: {"success": True, "baseline": 0},
-        "readPcOutput": read,
-    })
+    b = _FakeBridge(
+        {
+            "startPcCommand": lambda _a: {"success": True, "baseline": 0},
+            "readPcOutput": read,
+        }
+    )
     res = await pc.run_pc_command(
-        b, "PC1", "ping 192.168.1.2", timeout_ms=5000,
-        poll_interval=0.01, stable_window=0.03,
+        b,
+        "PC1",
+        "ping 192.168.1.2",
+        timeout_ms=5000,
+        poll_interval=0.01,
+        stable_window=0.03,
     )
     assert res == {"success": True, "output": done, "prompt": "C:\\>"}
     assert b.calls[0][0] == "startPcCommand"
@@ -258,13 +318,19 @@ async def test_run_pc_command_times_out_on_growing_output():
         n += 1
         return {"success": True, "output": "x" * n, "prompt": "C:\\>"}
 
-    b = _FakeBridge({
-        "startPcCommand": lambda _a: {"success": True, "baseline": 0},
-        "readPcOutput": read,
-    })
+    b = _FakeBridge(
+        {
+            "startPcCommand": lambda _a: {"success": True, "baseline": 0},
+            "readPcOutput": read,
+        }
+    )
     res = await pc.run_pc_command(
-        b, "PC1", "ping -t 1.1.1.1", timeout_ms=150,
-        poll_interval=0.01, stable_window=5.0,
+        b,
+        "PC1",
+        "ping -t 1.1.1.1",
+        timeout_ms=150,
+        poll_interval=0.01,
+        stable_window=5.0,
     )
     assert res["success"] is True
     assert res["timedOut"] is True
@@ -272,9 +338,11 @@ async def test_run_pc_command_times_out_on_growing_output():
 
 @pytest.mark.asyncio
 async def test_run_pc_command_start_failure():
-    b = _FakeBridge({
-        "startPcCommand": lambda _a: {"success": False, "error": "no command line"},
-    })
+    b = _FakeBridge(
+        {
+            "startPcCommand": lambda _a: {"success": False, "error": "no command line"},
+        }
+    )
     res = await pc.run_pc_command(b, "R1", "ping 1.1.1.1")
     assert res == {"success": False, "error": "no command line"}
 
@@ -359,10 +427,18 @@ def test_ios_split_commands():
 
 @pytest.mark.asyncio
 async def test_ios_runs_and_saves():
-    b = _IosBridge([{"success": True, "pending": None, "results": [
-        {"index": 0, "command": "hostname R1", "output": ""},
-        {"index": 1, "command": "show clock", "output": "*0:1:2 UTC"},
-    ]}])
+    b = _IosBridge(
+        [
+            {
+                "success": True,
+                "pending": None,
+                "results": [
+                    {"index": 0, "command": "hostname R1", "output": ""},
+                    {"index": 1, "command": "show clock", "output": "*0:1:2 UTC"},
+                ],
+            }
+        ]
+    )
     res = await ios.configure_ios_device(b, "R1", "hostname R1\nshow clock")
     assert res["success"] is True
     assert res["saved"] is True
@@ -372,12 +448,26 @@ async def test_ios_runs_and_saves():
 
 @pytest.mark.asyncio
 async def test_ios_reports_rejected_commands():
-    b = _IosBridge([{"success": True, "pending": None, "results": [
-        {"index": 0, "command": "ip adress 1.1.1.1", "rejected": True,
-         "output": "% Invalid input detected at '^' marker."},
-        {"index": 1, "command": "no shutdown", "output": ""},
-    ]}])
-    res = await ios.configure_ios_device(b, "R1", "ip adress 1.1.1.1\nno shutdown", save=False)
+    b = _IosBridge(
+        [
+            {
+                "success": True,
+                "pending": None,
+                "results": [
+                    {
+                        "index": 0,
+                        "command": "ip adress 1.1.1.1",
+                        "rejected": True,
+                        "output": "% Invalid input detected at '^' marker.",
+                    },
+                    {"index": 1, "command": "no shutdown", "output": ""},
+                ],
+            }
+        ]
+    )
+    res = await ios.configure_ios_device(
+        b, "R1", "ip adress 1.1.1.1\nno shutdown", save=False
+    )
     assert res["success"] is False
     assert "1 of 2" in res["error"]
     assert res["saved"] is False
@@ -386,22 +476,36 @@ async def test_ios_reports_rejected_commands():
 
 @pytest.mark.asyncio
 async def test_ios_waits_for_slow_command_then_continues():
-    pending = {"index": 0, "command": "ping 10.0.0.2", "sent": "do ping 10.0.0.2",
-               "promptBefore": "R1(config)#"}
+    pending = {
+        "index": 0,
+        "command": "ping 10.0.0.2",
+        "sent": "do ping 10.0.0.2",
+        "promptBefore": "R1(config)#",
+    }
     b = _IosBridge(
         [
             {"success": True, "results": [], "pending": pending},
-            {"success": True, "pending": None, "results": [
-                {"index": 1, "command": "show clock", "output": "*0:1:2 UTC"}]},
+            {
+                "success": True,
+                "pending": None,
+                "results": [
+                    {"index": 1, "command": "show clock", "output": "*0:1:2 UTC"}
+                ],
+            },
         ],
         reads=[
             {"success": True, "done": False, "output": "Sending 5"},
-            {"success": True, "done": True, "output": "Success rate is 100 percent (5/5)",
-             "prompt": "R1(config)#"},
+            {
+                "success": True,
+                "done": True,
+                "output": "Success rate is 100 percent (5/5)",
+                "prompt": "R1(config)#",
+            },
         ],
     )
     res = await ios.configure_ios_device(
-        b, "R1", "ping 10.0.0.2\nshow clock", save=False, poll_interval=0.01)
+        b, "R1", "ping 10.0.0.2\nshow clock", save=False, poll_interval=0.01
+    )
     assert res["success"] is True
     assert "100 percent" in res["results"][0]["output"]
     assert res["results"][1]["command"] == "show clock"
@@ -416,14 +520,19 @@ async def test_ios_waits_for_slow_command_then_continues():
 
 @pytest.mark.asyncio
 async def test_ios_stops_a_command_that_never_finishes():
-    pending = {"index": 0, "command": "ping 9.9.9.9", "sent": "do ping 9.9.9.9",
-               "promptBefore": "R1(config)#"}
+    pending = {
+        "index": 0,
+        "command": "ping 9.9.9.9",
+        "sent": "do ping 9.9.9.9",
+        "promptBefore": "R1(config)#",
+    }
     b = _IosBridge(
         [{"success": True, "results": [], "pending": pending}],
         reads=[{"success": True, "done": False, "output": "."}] * 50,
     )
     res = await ios.configure_ios_device(
-        b, "R1", "ping 9.9.9.9", save=False, command_timeout_ms=1000, poll_interval=0.2)
+        b, "R1", "ping 9.9.9.9", save=False, command_timeout_ms=1000, poll_interval=0.2
+    )
     assert res["success"] is False
     assert res["results"][0]["timedOut"] is True
     assert "abort" in b.ops()
@@ -440,7 +549,9 @@ async def test_ios_prepare_failure_is_returned():
 
 @pytest.mark.asyncio
 async def test_ios_falls_back_for_older_extensions():
-    b = _IosBridge([], prepare={"success": False, "error": "unsupported tool: iosSession"})
+    b = _IosBridge(
+        [], prepare={"success": False, "error": "unsupported tool: iosSession"}
+    )
     res = await ios.configure_ios_device(b, "R1", "hostname R1", save=False)
     assert res["legacy"] is True
     name, args = b.calls[-1]

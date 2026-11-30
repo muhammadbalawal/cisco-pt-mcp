@@ -17,9 +17,21 @@ INTERFACE_PATTERN = (
 # Cable types accepted by addLink / buildTopology. Keep aligned with
 # allLinkTypes in extension/source/links.js (aliases excluded).
 LINK_TYPES = [
-    "straight", "cross", "roll", "fiber", "phone", "cable",
-    "serial", "auto", "console", "wireless", "coaxial",
-    "octal", "cellular", "usb", "custom_io",
+    "straight",
+    "cross",
+    "roll",
+    "fiber",
+    "phone",
+    "cable",
+    "serial",
+    "auto",
+    "console",
+    "wireless",
+    "coaxial",
+    "octal",
+    "cellular",
+    "usb",
+    "custom_io",
 ]
 
 TOOLS: list[dict] = [
@@ -41,9 +53,17 @@ TOOLS: list[dict] = [
                 "deviceModel": {
                     "type": "string",
                     "enum": [
-                        "2911", "1941", "2811", "2901",
-                        "2960-24TT", "2950-24", "3560-24PS",
-                        "PC-PT", "Server-PT", "Laptop-PT", "Printer-PT",
+                        "2911",
+                        "1941",
+                        "2811",
+                        "2901",
+                        "2960-24TT",
+                        "2950-24",
+                        "3560-24PS",
+                        "PC-PT",
+                        "Server-PT",
+                        "Laptop-PT",
+                        "Printer-PT",
                         "Hub-PT",
                     ],
                     "description": (
@@ -63,20 +83,23 @@ TOOLS: list[dict] = [
         "description": (
             "Add an interface module to a device. Powers the device off, "
             "installs the module, powers it back on. The slot is a path "
-            "string — e.g. a WIC/HWIC bay on a 2811 is \"0/0\" (verified "
+            'string — e.g. a WIC/HWIC bay on a 2811 is "0/0" (verified '
             "live: installs Serial0/0/0 + Serial0/0/1). If you pass a bare "
-            "integer N, the paths \"N\", \"0/N\" and \"N/0\" are tried "
+            'integer N, the paths "N", "0/N" and "N/0" are tried '
             "automatically."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "deviceName": {"type": "string", "description": "Existing device name."},
+                "deviceName": {
+                    "type": "string",
+                    "description": "Existing device name.",
+                },
                 "slot": {
                     "type": ["integer", "string"],
                     "description": (
-                        "Slot path string (e.g. \"0/0\", \"0/1\"). An integer "
-                        "or numeric string N auto-tries \"N\", \"0/N\", \"N/0\"."
+                        'Slot path string (e.g. "0/0", "0/1"). An integer '
+                        'or numeric string N auto-tries "N", "0/N", "N/0".'
                     ),
                 },
                 "model": {
@@ -115,18 +138,24 @@ TOOLS: list[dict] = [
                     "description": (
                         "Cable type. 'auto' resolves the type from the two "
                         "port types (recommended default). 'console' uses "
-                        "the hidden ports \"RS 232\" (PC) and \"Console\" "
+                        'the hidden ports "RS 232" (PC) and "Console" '
                         "(router) — they are not listed by getDeviceInfo but "
                         "connect fine by name; misspellings are retried "
                         "automatically. 'serial' needs a serial module on "
                         "both devices: install one with addModule first "
-                        "(e.g. WIC-2T or HWIC-2T in slot \"0/0\"), then use "
+                        '(e.g. WIC-2T or HWIC-2T in slot "0/0"), then use '
                         "the Serial0/x/y ports it adds. usb/custom_io/cellular/"
                         "octal are for IoT and end devices."
                     ),
                 },
             },
-            "required": ["device1Name", "device1Interface", "device2Name", "device2Interface", "linkType"],
+            "required": [
+                "device1Name",
+                "device1Interface",
+                "device2Name",
+                "device2Interface",
+                "linkType",
+            ],
         },
     },
     {
@@ -172,10 +201,22 @@ TOOLS: list[dict] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "deviceName": {"type": "string", "description": "PC name (must exist)."},
-                "dhcpEnabled": {"type": "boolean", "description": "True for DHCP, false for static IP."},
-                "ipaddress": {"type": "string", "description": "IP address (if static)."},
-                "subnetMask": {"type": "string", "description": "Subnet mask (if static)."},
+                "deviceName": {
+                    "type": "string",
+                    "description": "PC name (must exist).",
+                },
+                "dhcpEnabled": {
+                    "type": "boolean",
+                    "description": "True for DHCP, false for static IP.",
+                },
+                "ipaddress": {
+                    "type": "string",
+                    "description": "IP address (if static).",
+                },
+                "subnetMask": {
+                    "type": "string",
+                    "description": "Subnet mask (if static).",
+                },
                 "defaultGateway": {"type": "string", "description": "Default gateway."},
                 "dnsServer": {"type": "string", "description": "DNS server."},
             },
@@ -191,7 +232,7 @@ TOOLS: list[dict] = [
             "terminal'. Exec commands (show, ping, traceroute, write, copy, "
             "clear, debug) work from here too: they are run with 'do' "
             "automatically. Use this both to configure and to verify, e.g. "
-            "\"show ip interface brief\" or \"show ip route\". A command IOS "
+            '"show ip interface brief" or "show ip route". A command IOS '
             "refuses is reported with rejected=true and its error text, and "
             "success is false. The running config is saved afterwards unless "
             "save is false."
@@ -236,7 +277,7 @@ TOOLS: list[dict] = [
             "protocol); each connection has up=true only when both ends "
             "have port and protocol up. Use these to check whether a link "
             "is down, e.g. after shutdown or a powered-off device. Hidden ports "
-            "(Console, \"RS 232\", WIC serials) appear in interfaces once a "
+            '(Console, "RS 232", WIC serials) appear in interfaces once a '
             "cable uses them. Call this before addLink or removeDevice when "
             "unsure of current state."
         ),
@@ -355,7 +396,10 @@ TOOLS: list[dict] = [
             "type": "object",
             "properties": {
                 "deviceName": {"type": "string", "description": "Current device name."},
-                "newName": {"type": "string", "description": "New unique name for the device."},
+                "newName": {
+                    "type": "string",
+                    "description": "New unique name for the device.",
+                },
             },
             "required": ["deviceName", "newName"],
         },
@@ -366,7 +410,10 @@ TOOLS: list[dict] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "deviceName": {"type": "string", "description": "Device to reposition."},
+                "deviceName": {
+                    "type": "string",
+                    "description": "Device to reposition.",
+                },
                 "x": {"type": "number", "description": "New X coordinate."},
                 "y": {"type": "number", "description": "New Y coordinate."},
             },
@@ -404,7 +451,7 @@ TOOLS: list[dict] = [
                     "items": {"type": "string"},
                     "description": (
                         "Only return frames matching these traffic type names "
-                        "(e.g. [\"ICMP\"], [\"ICMP\",\"ARP\"]). Omit to return all frames."
+                        '(e.g. ["ICMP"], ["ICMP","ARP"]). Omit to return all frames.'
                     ),
                 },
             },
@@ -438,7 +485,7 @@ TOOLS: list[dict] = [
         "name": "runPcCommand",
         "description": (
             "Run a command in a PC/Laptop's Command Prompt (e.g. "
-            "\"ping 192.168.1.2\", \"ipconfig\", \"telnet 192.168.0.1\") and "
+            '"ping 192.168.1.2", "ipconfig", "telnet 192.168.0.1") and '
             "return {success, output, prompt}. Long-running commands are "
             "polled until output settles and the C:\\> prompt returns, or "
             "timeoutMs expires. Requires the current PT extension "
@@ -486,9 +533,17 @@ TOOLS: list[dict] = [
                             "deviceModel": {
                                 "type": "string",
                                 "enum": [
-                                    "2911", "1941", "2811", "2901",
-                                    "2960-24TT", "2950-24", "3560-24PS",
-                                    "PC-PT", "Server-PT", "Laptop-PT", "Printer-PT",
+                                    "2911",
+                                    "1941",
+                                    "2811",
+                                    "2901",
+                                    "2960-24TT",
+                                    "2950-24",
+                                    "3560-24PS",
+                                    "PC-PT",
+                                    "Server-PT",
+                                    "Laptop-PT",
+                                    "Printer-PT",
                                     "Hub-PT",
                                 ],
                             },
@@ -503,7 +558,7 @@ TOOLS: list[dict] = [
                     "description": (
                         "Cables to create after devices exist. Same rules "
                         "as addLink: prefer 'auto'; console uses "
-                        "\"RS 232\"<->\"Console\"; serial needs a serial "
+                        '"RS 232"<->"Console"; serial needs a serial '
                         "module installed with addModule first."
                     ),
                     "items": {
@@ -583,6 +638,4 @@ _INTERNAL_TOOLS: list[dict] = [
     },
 ]
 
-TOOLS_BY_NAME: dict[str, dict] = {
-    t["name"]: t for t in TOOLS + _INTERNAL_TOOLS
-}
+TOOLS_BY_NAME: dict[str, dict] = {t["name"]: t for t in TOOLS + _INTERNAL_TOOLS}

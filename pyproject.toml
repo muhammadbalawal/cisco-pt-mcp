@@ -34,7 +34,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7.4.0", "pytest-asyncio>=0.23.0", "build>=1.2.0", "twine>=5.0.0"]
+dev = ["pytest>=7.4.0", "pytest-asyncio>=0.23.0", "build>=1.2.0", "twine>=5.0.0", "ruff>=0.17.6"]
 
 [project.urls]
 Homepage      = "https://github.com/muhammadbalawal/cisco-pt-mcp"
@@ -47,3 +47,17 @@ cisco-pt-mcp = "mcp_server.server:main"
 
 [tool.setuptools.packages.find]
 include = ["mcp_server*"]
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+# The formatter owns line length; long string literals in tool schemas are fine.
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# tests/e2e_live.py and tests/pt_call.py need a live Packet Tracer and are run by hand.
+python_files = ["test_*.py"]
+asyncio_default_fixture_loop_scope = "function"

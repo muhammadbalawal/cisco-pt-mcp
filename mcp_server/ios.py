@@ -64,7 +64,9 @@ def summarize(device_name: str, results: list[dict], finished: dict | None) -> d
             f"(see results[].output for the reason)"
         )
     if timed_out:
-        problems.append(f"{len(timed_out)} command(s) did not finish in time and were stopped")
+        problems.append(
+            f"{len(timed_out)} command(s) did not finish in time and were stopped"
+        )
     if problems:
         summary["error"] = "; ".join(problems) + ". The other commands were applied."
     return summary
@@ -90,7 +92,10 @@ async def configure_ios_device(
     lines = split_commands(commands)
     timeout_ms = max(
         1000,
-        min(int(command_timeout_ms or DEFAULT_COMMAND_TIMEOUT_MS), MAX_COMMAND_TIMEOUT_MS),
+        min(
+            int(command_timeout_ms or DEFAULT_COMMAND_TIMEOUT_MS),
+            MAX_COMMAND_TIMEOUT_MS,
+        ),
     )
 
     async def session(request: dict) -> dict:
@@ -106,20 +111,28 @@ async def configure_ios_device(
             {"deviceName": device_name, "commands": "\n".join(lines), "save": save},
         )
     if not isinstance(prepared, dict) or not prepared.get("success"):
-        return prepared if isinstance(prepared, dict) else {
-            "success": False,
-            "error": f"iosSession prepare failed: {prepared!r}",
-        }
+        return (
+            prepared
+            if isinstance(prepared, dict)
+            else {
+                "success": False,
+                "error": f"iosSession prepare failed: {prepared!r}",
+            }
+        )
 
     results: list[dict] = []
     start = 0
     while start < len(lines):
         sent = await session({"op": "send", "commands": lines, "start": start})
         if not isinstance(sent, dict) or not sent.get("success"):
-            return sent if isinstance(sent, dict) else {
-                "success": False,
-                "error": f"iosSession send failed: {sent!r}",
-            }
+            return (
+                sent
+                if isinstance(sent, dict)
+                else {
+                    "success": False,
+                    "error": f"iosSession send failed: {sent!r}",
+                }
+            )
         results.extend(sent.get("results") or [])
         pending = sent.get("pending")
         if not pending:
@@ -136,7 +149,9 @@ async def configure_ios_device(
             await asyncio.sleep(poll_interval)
             read = await session({"op": "read", "pending": pending})
             if not isinstance(read, dict) or not read.get("success"):
-                entry["error"] = str(read.get("error") if isinstance(read, dict) else read)
+                entry["error"] = str(
+                    read.get("error") if isinstance(read, dict) else read
+                )
                 break
             entry["output"] = read.get("output", "")
             if read.get("done"):
@@ -154,4 +169,6 @@ async def configure_ios_device(
         start = int(pending.get("index", start)) + 1
 
     finished = await session({"op": "finish", "save": bool(save)})
-    return summarize(device_name, results, finished if isinstance(finished, dict) else None)
+    return summarize(
+        device_name, results, finished if isinstance(finished, dict) else None
+    )

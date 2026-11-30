@@ -19,6 +19,11 @@ Two components. Five minutes.
 claude mcp add cisco-pt-mcp --scope user -- uvx cisco-pt-mcp
 ```
 
+**Droid** (Factory)
+```sh
+droid mcp add cisco-pt-mcp "uvx cisco-pt-mcp"
+```
+
 **Cursor** (`~/.cursor/mcp.json` or `.cursor/mcp.json` per project)
 ```json
 {
@@ -58,6 +63,18 @@ args = ["cisco-pt-mcp"]
 ### 3. Run
 
 Click **Extensions → Packet Tracer MCP** to open the bridge window, then start your MCP client. The status pill flips to `connected` within a second. Start prompting.
+
+### Configuration
+
+The defaults work for most setups. These environment variables can be set in your MCP client's server config:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CISCO_PT_MCP_TOOL_TIMEOUT` | `60` | Seconds to wait for Packet Tracer to answer one tool call. Raise it for long IOS command bursts. |
+| `CISCO_PT_MCP_BIND_WAIT` | `10` | Seconds to wait for an old instance to free the bridge port at startup. |
+| `CISCO_PT_MCP_LOG_LEVEL` | `INFO` | Log level for stderr output. Same as `--log-level`. |
+| `CISCO_PT_MCP_WATCHDOG_INTERVAL` | `0` | Seconds between checks that the parent process is still alive. The server exits when it is orphaned. `0` turns the check off. |
+| `CISCO_PT_MCP_PORT` | `7531` | Bridge port. The extension always connects to 7531, so only change this for tests. |
 
 ---
 

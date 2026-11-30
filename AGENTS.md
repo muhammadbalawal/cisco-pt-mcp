@@ -17,6 +17,27 @@ MCP client --stdio--> mcp_server (Python) --Socket.IO on 127.0.0.1:7531--> PT ex
 - `extension/source/runcode.js`: `runCode`, plus dev mode (`devReload`, `devCall`).
 - `extension/cisco-pt-mcp.pts`: the packaged extension that users install.
 
+## Setup and build
+
+```sh
+uv sync --extra dev          # create .venv with runtime and dev dependencies from uv.lock
+uv run cisco-pt-mcp          # run the server from source (stdio; needs the PT extension to do anything)
+uv build                     # build sdist and wheel into dist/
+```
+
+`uv.lock` is committed and pins every dependency. After changing dependencies in `pyproject.toml`, run `uv lock` and commit the updated lock file.
+
+## Lint and format
+
+```sh
+uv run --extra dev ruff check .          # lint (add --fix to apply safe fixes)
+uv run --extra dev ruff format .         # format
+```
+
+Ruff settings are in `pyproject.toml`. To run ruff and the other checks on every commit, install the hooks once with `uvx pre-commit install`. Run them on everything with `uvx pre-commit run --all-files`.
+
+CI (`.github/workflows/ci.yml`) runs ruff, pytest on Python 3.10 to 3.13, and a package build on every pull request and every push to `main`.
+
 ## Tests
 
 ```sh
@@ -66,4 +87,4 @@ The version is set in both `pyproject.toml` and `mcp_server/__init__.py`, and a 
 
 - Never edit `extension/cisco-pt-mcp.pts` by hand.
 - Keep changes small.
-- Run `uv run --extra dev pytest` before reporting anything as done.
+- Run `uv run --extra dev pytest` and `uv run --extra dev ruff check . && uv run --extra dev ruff format --check .` before reporting anything as done.

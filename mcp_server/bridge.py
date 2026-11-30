@@ -122,7 +122,8 @@ class PTBridge:
                         ) from exc
                     log.warning(
                         "port %d busy, retrying (%.1fs left)",
-                        self.port, deadline - loop.time(),
+                        self.port,
+                        deadline - loop.time(),
                     )
                     await asyncio.sleep(0.5)
         except BaseException:
@@ -190,17 +191,29 @@ class PTBridge:
             if fut is None or fut.done():
                 return
 
-            if data.get("tool_name") is not None and not isinstance(data.get("tool_name"), str):
-                fut.set_exception(PTBridgeProtocolError("tool_result field 'tool_name' must be a string when present"))
+            if data.get("tool_name") is not None and not isinstance(
+                data.get("tool_name"), str
+            ):
+                fut.set_exception(
+                    PTBridgeProtocolError(
+                        "tool_result field 'tool_name' must be a string when present"
+                    )
+                )
                 return
 
             tool_input = data.get("tool_input")
             if tool_input is not None and not isinstance(tool_input, Mapping):
-                fut.set_exception(PTBridgeProtocolError("tool_result field 'tool_input' must be an object when present"))
+                fut.set_exception(
+                    PTBridgeProtocolError(
+                        "tool_result field 'tool_input' must be an object when present"
+                    )
+                )
                 return
 
             if "result" not in data:
-                fut.set_exception(PTBridgeProtocolError("tool_result missing required field 'result'"))
+                fut.set_exception(
+                    PTBridgeProtocolError("tool_result missing required field 'result'")
+                )
                 return
 
             result = data.get("result")
@@ -218,11 +231,17 @@ class PTBridge:
 
             # An un-unwrapped runCode envelope {success, result, code} —
             # collapse it to the userfunctions payload.
-            if isinstance(result, dict) and {"success", "result", "code"} <= set(result):
+            if isinstance(result, dict) and {"success", "result", "code"} <= set(
+                result
+            ):
                 result = result["result"]
 
             if not isinstance(result, Mapping):
-                fut.set_exception(PTBridgeProtocolError("tool_result field 'result' must be an object"))
+                fut.set_exception(
+                    PTBridgeProtocolError(
+                        "tool_result field 'result' must be an object"
+                    )
+                )
                 return
 
             fut.set_result(dict(result))
