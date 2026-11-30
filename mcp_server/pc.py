@@ -38,31 +38,37 @@ async def run_pc_command(
         "startPcCommand", {"deviceName": device_name, "command": command}
     )
     if not isinstance(started, dict) or not started.get("success"):
-        return started if isinstance(started, dict) else {
-            "success": False,
-            "error": f"startPcCommand failed: {started!r}",
-        }
+        return (
+            started
+            if isinstance(started, dict)
+            else {
+                "success": False,
+                "error": f"startPcCommand failed: {started!r}",
+            }
+        )
 
     deadline = time.monotonic() + timeout_ms / 1000.0
     last_output = ""
-    last_prompt = ""
     last_change = time.monotonic()
 
     while True:
         await asyncio.sleep(poll_interval)
         read = await bridge.call_tool("readPcOutput", {"deviceName": device_name})
         if not isinstance(read, dict) or not read.get("success"):
-            return read if isinstance(read, dict) else {
-                "success": False,
-                "error": f"readPcOutput failed: {read!r}",
-            }
+            return (
+                read
+                if isinstance(read, dict)
+                else {
+                    "success": False,
+                    "error": f"readPcOutput failed: {read!r}",
+                }
+            )
         output = str(read.get("output", ""))
         prompt = str(read.get("prompt", ""))
         now = time.monotonic()
         if output != last_output:
             last_output = output
             last_change = now
-        last_prompt = prompt
 
         stable = now - last_change >= stable_window
         prompt_done = bool(PC_TAIL_RE.search(output))

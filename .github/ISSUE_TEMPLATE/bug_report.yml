@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in cisco-pt-mcp or the Packet Tracer extension does not work.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Include the tool name and its arguments if a tool call failed.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or tool output
+      description: The tool result and any stderr output from cisco-pt-mcp (run with `--log-level DEBUG` for more detail).
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: cisco-pt-mcp version
+      placeholder: "0.1.8"
+    validations:
+      required: true
+  - type: input
+    id: pt-version
+    attributes:
+      label: Packet Tracer version
+      placeholder: "9.0.1"
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client and OS
+      placeholder: "Claude Code on macOS 15"

@@ -11,7 +11,10 @@ dist/
 .venv/
 venv/
 env/
-uv.lock
+
+# Local env files
+.env
+.env.*
 
 # Test / lint caches
 .pytest_cache/

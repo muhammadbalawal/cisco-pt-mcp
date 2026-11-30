@@ -108,7 +108,9 @@ def _pid_alive(pid: int) -> bool:
         kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
         ctypes.set_last_error(0)
-        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        handle = kernel32.OpenProcess(
+            0x1000, False, pid
+        )  # PROCESS_QUERY_LIMITED_INFORMATION
         if not handle:
             # Access denied still means the process exists.
             return ctypes.get_last_error() == 5

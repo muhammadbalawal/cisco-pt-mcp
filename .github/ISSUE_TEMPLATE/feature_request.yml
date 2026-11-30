@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest a new tool or an improvement to an existing one.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The Packet Tracer task you want an AI client to be able to do, and what is missing today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: For a new tool, a name and its arguments are enough.

@@ -67,8 +67,8 @@ async def call_add_module(bridge, args: dict) -> dict:
             f"Failed to add module {args.get('model')} to "
             f"{args.get('deviceName')}: every slot path failed. "
             f"'slot' is a path string, not a bare index — e.g. a WIC/HWIC "
-            f"bay on a 2811 is \"0/0\" (verified live), sub-slots look like "
-            f"\"0/1\". Tried: {tried}. Check that the bay is free and that "
+            f'bay on a 2811 is "0/0" (verified live), sub-slots look like '
+            f'"0/1". Tried: {tried}. Check that the bay is free and that '
             f"the device supports this module." + detail
         ),
         "tried": tried,
