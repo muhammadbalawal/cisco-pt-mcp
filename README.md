@@ -19,6 +19,11 @@ Two components. Five minutes.
 claude mcp add cisco-pt-mcp --scope user -- uvx cisco-pt-mcp
 ```
 
+**Droid** (Factory)
+```sh
+droid mcp add cisco-pt-mcp "uvx cisco-pt-mcp"
+```
+
 **Cursor** (`~/.cursor/mcp.json` or `.cursor/mcp.json` per project)
 ```json
 {
