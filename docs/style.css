@@ -248,7 +248,7 @@ ul { list-style: none; }
 }
 .reviews-grid {
   display: grid;
-  grid-template-columns: 1.25fr 1fr;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 1px;
   background: var(--border);
   border: 1px solid var(--border);
@@ -257,13 +257,17 @@ ul { list-style: none; }
 }
 .review {
   background: var(--bg);
+  grid-column: span 4;
   padding: 28px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 24px;
 }
-.review-lead { grid-row: span 3; padding: 36px 28px; }
+.review-lead { grid-column: span 5; grid-row: span 3; padding: 36px 28px; }
+.review:nth-child(n+5) { grid-column: span 3; }
+.review:nth-child(8) { grid-column: span 5; }
+.review:nth-child(9) { grid-column: span 4; }
 .review blockquote {
   font-size: 15px;
   line-height: 1.6;
@@ -542,6 +546,7 @@ a.review-name:hover { text-decoration: underline; text-underline-offset: 3px; }
   .feature-grid-rev .feature-mockup { order: 2; }
   .tools-grid { grid-template-columns: repeat(2, 1fr); }
   .reviews-grid { grid-template-columns: 1fr; }
+  .reviews-grid .review { grid-column: auto; }
   .review-lead { grid-row: auto; padding: 28px; }
   .tool-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .infra-top { flex-direction: column; align-items: flex-start; }
