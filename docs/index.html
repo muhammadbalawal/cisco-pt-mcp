@@ -34,7 +34,7 @@
 <section class="infra-section" id="tools">
   <div class="container">
     <div class="infra-top">
-      <h2 class="infra-headline">18 tools.<br>One bridge.</h2>
+      <h2 class="infra-headline">21 tools.<br>One bridge.</h2>
       <div class="infra-right">
         <p class="infra-sub">
           Want more tools? <a href="https://github.com/muhammadbalawal/cisco-pt-mcp/issues" target="_blank" rel="noopener noreferrer">Open an issue on GitHub.</a>
@@ -49,11 +49,15 @@
       </div>
       <div class="tool-card">
         <div class="tool-name">addModule</div>
-        <div class="tool-desc">Install an interface module into a device slot (e.g. WIC card).</div>
+        <div class="tool-desc">Install an interface module into a device slot, such as a serial WIC card.</div>
       </div>
       <div class="tool-card">
         <div class="tool-name">addLink</div>
-        <div class="tool-desc">Connect two devices with straight-through, crossover, serial, or fiber cable.</div>
+        <div class="tool-desc">Connect two devices with straight-through, crossover, serial, fiber, or console cable.</div>
+      </div>
+      <div class="tool-card">
+        <div class="tool-name">buildTopology</div>
+        <div class="tool-desc">Build a whole lab in one call: devices, cables, and PC addresses.</div>
       </div>
       <div class="tool-card">
         <div class="tool-name">removeDevice</div>
@@ -81,11 +85,19 @@
       </div>
       <div class="tool-card">
         <div class="tool-name">configureIosDevice</div>
-        <div class="tool-desc">Run any IOS CLI commands on a router or switch. Multi-line configs supported.</div>
+        <div class="tool-desc">Run IOS commands on a router or switch and get each command's output back, including show, ping, and traceroute.</div>
+      </div>
+      <div class="tool-card">
+        <div class="tool-name">runPcCommand</div>
+        <div class="tool-desc">Run a command like ping or ipconfig in a PC's Command Prompt and read the output.</div>
       </div>
       <div class="tool-card">
         <div class="tool-name">getNetwork</div>
-        <div class="tool-desc">Snapshot of all devices, interfaces, and cable connections in the workspace.</div>
+        <div class="tool-desc">Snapshot of every device, interface, and cable, with link lights and port status.</div>
+      </div>
+      <div class="tool-card">
+        <div class="tool-name">getWorkspaceImage</div>
+        <div class="tool-desc">Screenshot of the workspace, so the agent can see the topology and the link lights.</div>
       </div>
       <div class="tool-card">
         <div class="tool-name">getDeviceInfo</div>
@@ -123,7 +135,7 @@
 <section class="install-section" id="install">
   <div class="container">
     <h2>Install.</h2>
-    <p class="install-lead">Two components. Five minutes. Works with Claude, Cursor, VS Code, and more.</p>
+    <p class="install-lead">Two components. Five minutes. Works with Claude, Droid, Cursor, VS Code, and more.</p>
 
     <!-- Step 1 -->
     <div class="install-step">
@@ -134,6 +146,7 @@
       <div class="tabs">
         <div class="tab-list" role="tablist" aria-label="MCP client install instructions">
           <button class="tab-btn active" role="tab" aria-selected="true" aria-controls="panel-claude-code" data-tab="claude-code">Claude Code</button>
+          <button class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-droid" data-tab="droid">Droid</button>
           <button class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-cursor" data-tab="cursor">Cursor</button>
           <button class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-vscode" data-tab="vscode">VS Code</button>
           <button class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-codex" data-tab="codex">Codex CLI</button>
@@ -144,6 +157,14 @@
             <div class="code-label">Terminal</div>
             <div class="code-block">
               <pre>claude mcp add cisco-pt-mcp --scope user -- uvx cisco-pt-mcp</pre>
+              <button class="copy-btn">Copy</button>
+            </div>
+          </div>
+
+          <div class="tab-panel" role="tabpanel" id="panel-droid" data-panel="droid">
+            <div class="code-label">Terminal</div>
+            <div class="code-block">
+              <pre>droid mcp add cisco-pt-mcp "uvx cisco-pt-mcp"</pre>
               <button class="copy-btn">Copy</button>
             </div>
           </div>
