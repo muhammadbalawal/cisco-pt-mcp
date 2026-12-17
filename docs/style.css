@@ -237,6 +237,54 @@ ul { list-style: none; }
 .t-val { color: #fbbf24; }
 .t-str { color: #a78bfa; }
 
+/* ── REVIEWS ── */
+.reviews-section { padding: 16px 0 80px; }
+.reviews-section h2 {
+  font-size: clamp(32px, 4vw, 48px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  margin-bottom: 32px;
+}
+.reviews-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.review {
+  background: var(--bg);
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+}
+.review-lead { grid-row: span 3; padding: 36px 28px; }
+.review blockquote {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text);
+  text-wrap: pretty;
+}
+.review blockquote::before { content: '\201C'; }
+.review blockquote::after { content: '\201D'; }
+.review-lead blockquote {
+  font-size: clamp(21px, 2.3vw, 28px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.38;
+}
+.review figcaption { display: flex; flex-direction: column; gap: 2px; }
+.review-name { font-size: 13.5px; font-weight: 600; width: fit-content; }
+a.review-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+.review-role { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; }
+.reviews-featured { margin-top: 18px; font-size: 13.5px; color: var(--text-muted); }
+.reviews-featured a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+
 /* ── TOOLS / INFRA ── */
 .infra-section {
   padding: 80px 0;
@@ -493,6 +541,8 @@ ul { list-style: none; }
   .feature-grid-rev .feature-text { order: 1; }
   .feature-grid-rev .feature-mockup { order: 2; }
   .tools-grid { grid-template-columns: repeat(2, 1fr); }
+  .reviews-grid { grid-template-columns: 1fr; }
+  .review-lead { grid-row: auto; padding: 28px; }
   .tool-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .infra-top { flex-direction: column; align-items: flex-start; }
   .footer-inner { grid-template-columns: 1fr 1fr; }
