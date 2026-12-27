@@ -82,7 +82,7 @@ The defaults work for most setups. These environment variables can be set in you
 
 | Tool | Description |
 |---|---|
-| `addDevice` | Drop a router, switch, or PC onto the canvas |
+| `addDevice` | Drop a device onto the canvas: routers, switches, access points, Wi-Fi routers, firewalls, modems, PCs, laptops, phones and more (29 models) |
 | `addModule` | Install an interface module into a device slot |
 | `addLink` | Connect two devices with a cable |
 | `removeDevice` | Delete one or more devices |
@@ -90,8 +90,9 @@ The defaults work for most setups. These environment variables can be set in you
 | `renameDevice` | Rename an existing device |
 | `moveDevice` | Reposition a device on the canvas |
 | `setPower` | Power a device on or off |
-| `configurePcIp` | Set IP, subnet, gateway, DNS, or enable DHCP on a PC |
-| `configureIosDevice` | Run IOS CLI commands on a router or switch and return each command's output (config, `show`, `ping`, `traceroute`) |
+| `configurePcIp` | Set IP, subnet, gateway, DNS, or enable DHCP on a PC, over cable or Wi-Fi |
+| `connectWireless` | Put a laptop, PC, tablet or phone on open Wi-Fi, fitting the Wi-Fi card if needed (no passwords) |
+| `configureIosDevice` | Run IOS CLI commands on a router, switch or firewall and return each command's output (config, `show`, `ping`, `traceroute`) |
 | `getNetwork` | Snapshot of all devices, interfaces, and cables, including each interface's link light, port status, and line protocol |
 | `getWorkspaceImage` | Screenshot of the logical workspace (PNG or JPG) so the agent can see the topology and link lights |
 | `getDeviceInfo` | Detailed view of a single device |
@@ -103,6 +104,15 @@ The defaults work for most setups. These environment variables can be set in you
 | `getCommandLog` | Read the IOS command history logged by Packet Tracer |
 | `runPcCommand` | Run a command in a PC's Command Prompt (`ping`, `ipconfig`, …) and return its output. Requires an extension build that includes `startPcCommand`/`readPcOutput` |
 | `buildTopology` | Add devices, links, and PC IP configs in one call |
+| `saveNetwork` | Save the network as a `.pkt` file, without replacing a file unless told to |
+| `openNetwork` | Open a `.pkt` file, without discarding the current network unless told to |
+| `explainPing` | Ping between two devices and explain, hop by hop, where and why it stopped |
+| `drawZone` | Draw a labeled colored box around devices, e.g. one per VLAN |
+| `addNote` | Write a text note on the canvas |
+| `removeDrawings` | Remove notes and boxes |
+| `runDeviceCode` | Run code inside an SBC, MCU or smart device: switch lights, drive cars, serve a real web page |
+| `setInternetAccess` | Let programs in simulated devices use your real network, or stop them |
+| `listWindows` | List the open Packet Tracer windows, so one AI can work in several |
 
 ---
 

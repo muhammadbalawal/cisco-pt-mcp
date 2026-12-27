@@ -1,31 +1,34 @@
-"""Socket.IO bridge to the Packet Tracer plugin.
+"""Socket.IO bridge to the Packet Tracer extension.
 
-Listens on ``127.0.0.1:7531`` for the headless cisco-pt-mcp plugin to
+Listens on ``127.0.0.1:7531`` for the cisco-pt-mcp extension to
 connect. Translates ``call_tool(name, args)`` into a ``tool_call`` event,
 awaits the matching ``tool_result`` (correlated by ``tool_call_id``), and
 returns the raw result dict to the MCP server.
 
 Wire protocol:
 
-* server -> plugin
+* server -> extension
     - ``tool_call``  ``{tool_call_id, tool_name, tool_input}``
 
-* plugin -> server
+* extension -> server
     - ``tool_result``  ``{tool_call_id, tool_name, tool_input, result}``
 
-Loopback only. If a second plugin connects, the previous sid is
-disconnected so there is exactly one live PT at any time.
+Loopback only. Several extensions can be connected at once; each gets a
+window number.
 """
 
 from __future__ import annotations
 
 import asyncio
 import errno
+import itertools
 import json
 import logging
 import os
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 import socketio
@@ -35,12 +38,12 @@ log = logging.getLogger(__name__)
 
 
 class PTBridgeProtocolError(RuntimeError):
-    """Raised when the Packet Tracer plugin violates the bridge protocol."""
+    """Raised when the Packet Tracer extension violates the bridge protocol."""
 
 
 # Loopback only — both ends are local.
 BRIDGE_HOST = "127.0.0.1"
-# The PT plugin always dials 7531; CISCO_PT_MCP_PORT exists for tests.
+# The PT extension always dials 7531; CISCO_PT_MCP_PORT exists for tests.
 BRIDGE_PORT = int(os.environ.get("CISCO_PT_MCP_PORT", "7531"))
 
 # When a stale instance still holds the port, give it this long to exit
@@ -52,13 +55,31 @@ _EADDRINUSE = {errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", 10048)}
 # Bumped via env when long IOS command bursts exceed the default.
 TOOL_TIMEOUT_S = float(os.environ.get("CISCO_PT_MCP_TOOL_TIMEOUT", "60"))
 
-# Largest tool_result the plugin may send. engineio's 1 MB default is too
-# small for base64 workspace images of large topologies.
+# Largest tool_result the extension may send. engineio's 1 MB default is
+# too small for base64 workspace images of large topologies.
 MAX_MESSAGE_BYTES = 16 * 1024 * 1024
+
+# Loading the extension is not enough: it only connects once its window is open.
+CONNECT_HINT = (
+    "Open Packet Tracer, then choose Packet Tracer MCP from the Extensions menu "
+    "to open the bridge window."
+)
+
+
+_window: ContextVar[int | None] = ContextVar("window", default=None)
+
+
+@contextmanager
+def use_window(window: int | None) -> Iterator[None]:
+    token = _window.set(window)
+    try:
+        yield
+    finally:
+        _window.reset(token)
 
 
 class PTBridge:
-    """Async Socket.IO server that proxies MCP tool calls to the PT plugin."""
+    """Async Socket.IO server that proxies MCP tool calls to the PT extension."""
 
     def __init__(
         self,
@@ -84,10 +105,10 @@ class PTBridge:
         self._runner: web.AppRunner | None = None
         self._site: web.TCPSite | None = None
 
-        # Single-plugin model. If a second plugin connects, kick the first.
-        self._sid: str | None = None
+        self._sids: dict[int, str] = {}
         self._connected = asyncio.Event()
         self._pending: dict[str, asyncio.Future[dict]] = {}
+        self._owners: dict[str, str] = {}
 
         self._register_handlers()
 
@@ -108,13 +129,13 @@ class PTBridge:
                         raise
                     if loop.time() >= deadline:
                         log.error(
-                            "cannot bind 127.0.0.1:%d — address already in "
-                            "use; an older cisco-pt-mcp instance is probably "
-                            "still running",
+                            "cannot bind 127.0.0.1:%d because the address is "
+                            "already in use. An older cisco-pt-mcp instance is "
+                            "probably still running",
                             self.port,
                         )
                         raise RuntimeError(
-                            f"Cannot bind 127.0.0.1:{self.port} — the address "
+                            f"Cannot bind 127.0.0.1:{self.port} because the address "
                             f"is already in use. An older cisco-pt-mcp instance "
                             f"is probably still running; please terminate it "
                             f"(or wait {BIND_WAIT_S:.0f}s for it to exit) and "
@@ -149,32 +170,25 @@ class PTBridge:
 
         @sio.event
         async def connect(sid: str, environ: dict, auth: Any = None) -> None:
-            log.info("PT plugin connected sid=%s", sid)
-            old_sid = self._sid
-            self._sid = sid
+            log.info("PT extension connected sid=%s", sid)
+            window = next(n for n in itertools.count(1) if n not in self._sids)
+            self._sids[window] = sid
             self._connected.set()
-            if old_sid is not None and old_sid != sid:
-                # A previous plugin is still attached. Drop it so we don't
-                # silently route traffic to a stale sid.
-                log.info("disconnecting older PT plugin sid=%s", old_sid)
-                try:
-                    await sio.disconnect(old_sid)
-                except Exception:  # noqa: BLE001
-                    pass
 
         @sio.event
         async def disconnect(sid: str) -> None:
-            log.info("PT plugin disconnected sid=%s", sid)
-            if self._sid == sid:
-                self._sid = None
+            log.info("PT extension disconnected sid=%s", sid)
+            self._sids = {n: s for n, s in self._sids.items() if s != sid}
+            if not self._sids:
                 self._connected.clear()
-                # Fail outstanding tool calls — the plugin can't answer them.
-                for tcid, fut in list(self._pending.items()):
-                    if not fut.done():
-                        fut.set_exception(
-                            RuntimeError("PT plugin disconnected mid-call")
-                        )
-                    self._pending.pop(tcid, None)
+            for tcid, fut in list(self._pending.items()):
+                if self._owners.get(tcid) != sid:
+                    continue
+                if not fut.done():
+                    fut.set_exception(
+                        RuntimeError("PT extension disconnected mid-call")
+                    )
+                self._pending.pop(tcid, None)
 
         @sio.on("tool_result")
         async def on_tool_result(_sid: str, data: dict[str, Any] | None) -> None:
@@ -248,7 +262,33 @@ class PTBridge:
 
     @property
     def is_connected(self) -> bool:
-        return self._sid is not None
+        return bool(self._sids)
+
+    @property
+    def windows(self) -> list[int]:
+        return sorted(self._sids)
+
+    async def drop_window(self, window: int) -> None:
+        sid = self._sids.pop(window, None)
+        if sid is not None:
+            await self._sio.disconnect(sid)
+
+    def _target_sid(self) -> str:
+        if not self._sids:
+            raise RuntimeError(f"Packet Tracer is not connected. {CONNECT_HINT}")
+        window = _window.get()
+        if window is None:
+            if len(self._sids) > 1:
+                raise RuntimeError(
+                    f"{len(self._sids)} Packet Tracers are open. Call listWindows, "
+                    "then pass window to say which one to use."
+                )
+            return next(iter(self._sids.values()))
+        if window not in self._sids:
+            raise RuntimeError(
+                f"There is no window {window}. Open windows: {self.windows}."
+            )
+        return self._sids[window]
 
     async def wait_until_connected(self, timeout: float | None = None) -> None:
         if self.is_connected:
@@ -257,34 +297,37 @@ class PTBridge:
             await asyncio.wait_for(self._connected.wait(), timeout=timeout)
         except asyncio.TimeoutError as exc:
             raise RuntimeError(
-                f"Packet Tracer plugin did not connect within {timeout:.0f}s. "
-                "Open Packet Tracer with the cisco-pt-mcp bridge plugin loaded."
+                f"Packet Tracer did not connect within {timeout:.0f}s. {CONNECT_HINT}"
             ) from exc
 
-    async def call_tool(self, tool_name: str, tool_input: dict[str, Any]) -> dict:
+    async def call_tool(
+        self,
+        tool_name: str,
+        tool_input: dict[str, Any],
+        timeout: float | None = None,
+    ) -> dict:
         """Send tool_call, await tool_result, return its ``result`` payload."""
-        if self._sid is None:
-            raise RuntimeError(
-                "No Packet Tracer plugin connected. Open Packet Tracer with "
-                "the cisco-pt-mcp bridge plugin loaded."
-            )
-
+        sid = self._target_sid()
         tcid = uuid.uuid4().hex
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[dict] = loop.create_future()
         self._pending[tcid] = fut
+        self._owners[tcid] = sid
 
         await self._sio.emit(
             "tool_call",
             {"tool_call_id": tcid, "tool_name": tool_name, "tool_input": tool_input},
-            to=self._sid,
+            to=sid,
         )
 
+        limit = timeout or self.tool_timeout
         try:
-            return await asyncio.wait_for(fut, timeout=self.tool_timeout)
+            return await asyncio.wait_for(fut, timeout=limit)
         except asyncio.TimeoutError as exc:
             self._pending.pop(tcid, None)
             raise RuntimeError(
-                f"Tool '{tool_name}' timed out after {self.tool_timeout:.0f}s "
-                f"waiting for the Packet Tracer plugin"
+                f"Tool '{tool_name}' timed out after {limit:.0f}s "
+                f"waiting for the Packet Tracer extension"
             ) from exc
+        finally:
+            self._owners.pop(tcid, None)

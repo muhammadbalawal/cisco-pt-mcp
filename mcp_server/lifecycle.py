@@ -16,11 +16,22 @@ import asyncio
 import ctypes
 import logging
 import os
+import subprocess
 import sys
 
 log = logging.getLogger(__name__)
 
 POLL_S = float(os.environ.get("CISCO_PT_MCP_WATCHDOG_INTERVAL", "0"))
+
+
+def _walk_parents(parents: dict[int, int]) -> list[int]:
+    """Ancestors of this process, nearest first, from a pid -> ppid map."""
+    out: list[int] = []
+    pid = parents.get(os.getpid(), 0)
+    while pid > 1 and pid not in out:
+        out.append(pid)
+        pid = parents.get(pid, 0)
+    return out
 
 
 def _windows_ancestors() -> list[int]:
@@ -61,16 +72,26 @@ def _windows_ancestors() -> list[int]:
             ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
     finally:
         kernel32.CloseHandle(snap)
-
-    out: list[int] = []
-    pid = parents.get(os.getpid())
-    while pid and pid not in out:
-        out.append(pid)
-        pid = parents.get(pid)
-    return out
+    return _walk_parents(parents)
 
 
-def _posix_ancestors() -> list[int]:
+def _ps_ancestors() -> list[int]:
+    """Ancestor pids from ``ps``, for systems without /proc such as macOS."""
+    listing = subprocess.run(
+        ["ps", "-axo", "pid=,ppid="],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=5,
+    ).stdout
+    parents: dict[int, int] = {}
+    for line in listing.splitlines():
+        pid, ppid = line.split()
+        parents[int(pid)] = int(ppid)
+    return _walk_parents(parents)
+
+
+def _proc_ancestors() -> list[int]:
     """Ancestor pids by walking /proc ppids."""
     out: list[int] = []
     pid = os.getpid()
@@ -94,7 +115,9 @@ def ancestor_pids() -> list[int]:
     try:
         if sys.platform == "win32":
             return _windows_ancestors()
-        return _posix_ancestors()
+        if os.path.exists("/proc/self/stat"):
+            return _proc_ancestors()
+        return _ps_ancestors()
     except Exception:  # noqa: BLE001
         log.debug("could not enumerate ancestors", exc_info=True)
         return []
@@ -151,8 +174,8 @@ async def orphan_watchdog() -> None:
         dead = [p for p in ancestors if not _pid_alive(p)]
         if dead:
             log.error(
-                "ancestor process(es) %s exited — cisco-pt-mcp is orphaned; "
-                "shutting down to release the bridge port",
+                "ancestor process(es) %s exited, so cisco-pt-mcp is orphaned. "
+                "Shutting down to release the bridge port",
                 dead,
             )
             os._exit(0)

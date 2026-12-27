@@ -6,15 +6,6 @@ function fail(prefix, err) {
   return { success: false, error: prefix ? prefix + ": " + msg : msg };
 }
 
-// Device-type groups for 'auto' cable resolution: interconnect gear
-// (switch=1, bridge=3, hub=4, repeater=5, L3-switch=16) vs host-like
-// endpoints (routers, PCs, servers...). Same group -> cross first,
-// different group -> straight first.
-function ptLinkGroup(deviceType) {
-  var interconnect = { 1: 1, 3: 1, 4: 1, 5: 1, 16: 1 };
-  return interconnect[deviceType] ? "interconnect" : "host";
-}
-
 // Ordered candidate link types for 'auto', chosen from the two port
 // types (Port.getType(): eConsole=0, eAux=1, eCopperEthernet=2,
 // eCopperFastEthernet=3, eCopperGigabitEthernet=4, eFiber*=5-6,
@@ -34,9 +25,9 @@ function autoLinkCandidates(device1Name, port1Name, device2Name, port2Name) {
     return ["straight", "cross"];
   }
 
-  var copper = { 2: 1, 3: 1, 4: 1 };
+  var copper = { 2: 1, 3: 1, 4: 1, 52: 1 };
   if (copper[t1] && copper[t2]) {
-    return ptLinkGroup(d1.getType()) === ptLinkGroup(d2.getType())
+    return p1.isStraightPins() === p2.isStraightPins()
       ? ["cross", "straight"]
       : ["straight", "cross"];
   }
@@ -134,6 +125,8 @@ function isCommandLogOptionOn() {
 // topology (45 = Power Distribution Device, added automatically by PT 9).
 var HIDDEN_DEVICE_TYPES = { 45: true };
 
+var ASA_TYPE = 27;
+
 addDevice = function (deviceName, deviceModel, x, y) {
   try {
     var deviceType = allDeviceTypes[deviceModel];
@@ -141,7 +134,7 @@ addDevice = function (deviceName, deviceModel, x, y) {
     if (deviceType === undefined) {
       return {
         success: false,
-        error: "Unknown device model: " + (deviceModel),
+        error: "Unknown device model: " + deviceModel,
       };
     }
 
@@ -154,7 +147,7 @@ addDevice = function (deviceName, deviceModel, x, y) {
     if (!originalDeviceName) {
       return {
         success: false,
-        error: "Failed to add device " + (deviceName) + " (" + (deviceModel) + ")",
+        error: "Failed to add device " + deviceName + " (" + deviceModel + ")",
       };
     }
 
@@ -167,7 +160,7 @@ addDevice = function (deviceName, deviceModel, x, y) {
 
     return {
       success: true,
-      message: "Device " + (deviceName) + " added successfully",
+      message: "Device " + deviceName + " added successfully",
     };
   } catch (error) {
     return fail("Error adding device", error);
@@ -181,7 +174,7 @@ addModule = function (deviceName, slot, model) {
     if (!device) {
       return {
         success: false,
-        error: "Device " + (deviceName) + " not found",
+        error: "Device " + deviceName + " not found",
       };
     }
 
@@ -190,7 +183,7 @@ addModule = function (deviceName, slot, model) {
     if (moduleType === undefined) {
       return {
         success: false,
-        error: "Unknown module model: " + (model),
+        error: "Unknown module model: " + model,
       };
     }
 
@@ -246,13 +239,13 @@ addModule = function (deviceName, slot, model) {
     if (result != true) {
       return {
         success: false,
-        error: "Failed to add module " + (model) + " to " + (deviceName) + " — every slot path tried was rejected (tried: " + candidates.join(", ") + "). The slot is a path string like \"0/0\" or \"0/1\"; check that the bay is free and that " + (deviceName) + " supports " + (model) + ".",
+        error: "Failed to add module " + model + " to " + deviceName + ". Every slot path was rejected (tried: " + candidates.join(", ") + "). The slot is a path string like \"0/0\" or \"0/1\"; check that the bay is free and that " + deviceName + " supports " + model + ".",
       };
     }
 
     return {
       success: true,
-      message: "Module " + (model) + " added to " + (deviceName) + " slot " + usedPath,
+      message: "Module " + model + " added to " + deviceName + " slot " + usedPath,
       slotUsed: usedPath,
     };
   } catch (error) {
@@ -272,6 +265,8 @@ var HIDDEN_PORT_NAMES = {
   usb:     ["USB", "USB0", "USB1"],
   coaxial: ["Coaxial", "Coaxial0"],
 };
+
+var EXTRA_LINK_CODES = { fiber: [8117] };
 
 addLink = function (
   device1Name,
@@ -295,7 +290,7 @@ addLink = function (
       if (allLinkTypes[linkType] === undefined) {
         return {
           success: false,
-          error: "Unknown link type: " + (linkType),
+          error: "Unknown link type: " + linkType,
         };
       }
       candidates = [linkType];
@@ -312,14 +307,17 @@ addLink = function (
       var names2 = [device2Interface].concat(pool);
       for (var a = 0; a < names1.length; a++) {
         for (var b = 0; b < names2.length; b++) {
-          try {
-            result = workspace.createLink(
-              device1Name, names1[a],
-              device2Name, names2[b],
-              allLinkTypes[candidates[i]]
-            );
-          } catch (e) {
-            result = false;
+          var codes = [allLinkTypes[candidates[i]]].concat(EXTRA_LINK_CODES[candidates[i]] || []);
+          for (var k = 0; k < codes.length && result !== true; k++) {
+            try {
+              result = workspace.createLink(
+                device1Name, names1[a],
+                device2Name, names2[b],
+                codes[k]
+              );
+            } catch (e) {
+              result = false;
+            }
           }
           if (result === true) {
             usedType = candidates[i];
@@ -334,13 +332,13 @@ addLink = function (
     if (result != true) {
       var hint = ". Check that both ports exist and match the cable type.";
       if (linkType === "console" || linkType === "roll") {
-        hint = ". Console cables use the hidden \"RS 232\" (PC) and \"Console\" (router) ports — both were already tried by name. If this still fails, connect the cable by hand in Packet Tracer.";
+        hint = ". Console cables use the hidden \"RS 232\" (PC) and \"Console\" (router) ports. Both were already tried by name. If this still fails, connect the cable by hand in Packet Tracer.";
       } else if (linkType === "serial") {
         hint = ". Serial links need a serial module on both devices: install one with addModule first (for example WIC-2T or HWIC-2T in slot \"0/0\"), then use the Serial0/x/y ports it adds. Serial0/x/y port names were already tried.";
       }
       return {
         success: false,
-        error: "Failed to create link between " + (device1Name) + ":" + (device1Interface) + " and " + (device2Name) + ":" + (device2Interface) + hint,
+        error: "Failed to create link between " + device1Name + ":" + device1Interface + " and " + device2Name + ":" + device2Interface + hint,
       };
     }
 
@@ -356,6 +354,23 @@ addLink = function (
   }
 };
 
+function findPort(device, pattern) {
+  var count = device.getPortCount();
+  for (var i = 0; i < count; i++) {
+    var port = device.getPortAt(i);
+    if (port && pattern.test(String(port.getName()))) return port;
+  }
+  return null;
+}
+
+function wiredHostPort(device) {
+  return findPort(device, /^(Fast|Gigabit)?Ethernet\d+$/);
+}
+
+function wirelessPort(device) {
+  return findPort(device, /^Wireless/);
+}
+
 configurePcIp = function (
   deviceName,
   dhcpEnabled,
@@ -370,21 +385,24 @@ configurePcIp = function (
     if (!device) {
       return {
         success: false,
-        error: "Device " + (deviceName) + " not found",
+        error: "Device " + deviceName + " not found",
       };
     }
 
-    var port = device.getPort("FastEthernet0");
+    var wireless = wirelessPort(device);
+    var port = wiredHostPort(device) || wireless;
 
     if (!port) {
       return {
         success: false,
-        error: "FastEthernet0 port not found on " + (deviceName),
+        error: "No PC network port found on " + deviceName +
+          ". Use configureIosDevice for routers and switches.",
       };
     }
 
     if (dhcpEnabled !== undefined && dhcpEnabled !== null) {
-      device.setDhcpFlag(dhcpEnabled);
+      if (port === wireless) port.setDhcpClientFlag(dhcpEnabled);
+      else device.setDhcpFlag(dhcpEnabled);
     }
     if (ipaddress && subnetMask) port.setIpSubnetMask(ipaddress, subnetMask);
     if (defaultGateway) port.setDefaultGateway(defaultGateway);
@@ -392,7 +410,7 @@ configurePcIp = function (
 
     return {
       success: true,
-      message: "IP configuration applied to " + (deviceName),
+      message: "IP configuration applied to " + deviceName,
     };
   } catch (error) {
     return fail("Error configuring PC IP", error);
@@ -448,7 +466,7 @@ function iosOutputDone(output, prompt) {
 // Drop the echoed command and the trailing prompt from console output.
 function iosCleanOutput(output, sentLine, prompt) {
   var text = output.replace(/\r/g, "")
-    .replace(/[ \t]*--More--[ \t]*[\b ]*/g, "");
+    .replace(/[ \t]*(--More--|<--- More --->)[ \t]*[\b ]*/g, "");
   var echo = iosTrimRight(sentLine);
   if (echo && text.indexOf(echo) === 0) text = text.slice(echo.length);
   var lines = text.split("\n");
@@ -483,7 +501,7 @@ function consoleOutputSince(cli, promptBefore, sentLine) {
 // return everything printed since the command was typed.
 function iosReadPaged(cli, promptBefore, sentLine) {
   var since = consoleOutputSince(cli, promptBefore, sentLine);
-  for (var page = 0; page < 400 && /--More--\s*$/.test(since.text); page++) {
+  for (var page = 0; page < 400 && /(--More--|<--- More --->)\s*$/.test(since.text); page++) {
     cli.enterChar(32, 0);
     since = consoleOutputSince(cli, promptBefore, sentLine);
   }
@@ -492,13 +510,14 @@ function iosReadPaged(cli, promptBefore, sentLine) {
 
 // IOS reports a refused command on a line starting with "% ".
 function iosRejected(output) {
-  return /(^|\n)% /.test(output);
+  return /(^|\n)(% |ERROR: )/.test(output);
 }
 
 function iosOpen(deviceName) {
   var device = ipc.network().getDevice(deviceName);
   if (!device) return { error: "Device " + deviceName + " not found" };
   var cli = device.getCommandLine ? device.getCommandLine() : null;
+  if (!cli && device.getConsoleLine) cli = device.getConsoleLine();
   if (!cli) return { error: "Device " + deviceName + " has no console" };
   return { device: device, cli: cli };
 }
@@ -512,7 +531,15 @@ function iosPrepare(deviceName) {
 
   ensureCommandLogEnabled();
   try { if (device.skipBoot) device.skipBoot(); } catch (e) {}
+  if (device.getType() === ASA_TYPE && device.isBooting()) {
+    return {
+      success: false,
+      booting: true,
+      error: deviceName + " is still starting up. Try again in a few seconds.",
+    };
+  }
 
+  var triedBlankPassword = false;
   for (var step = 0; step < 12; step++) {
     var prompt = iosText(cli.getPrompt());
     var mode = iosText(cli.getMode());
@@ -524,6 +551,11 @@ function iosPrepare(deviceName) {
       };
     }
     if (/password/i.test(prompt)) {
+      if (device.getType() === ASA_TYPE && !triedBlankPassword) {
+        triedBlankPassword = true;
+        cli.enterCommand("");
+        continue;
+      }
       cli.enterChar(3, 0);
       return {
         success: false,
@@ -576,7 +608,9 @@ function iosSend(deviceName, commands, start) {
     }
 
     var line = command;
-    if (inConfig && IOS_EXEC_WORDS[firstWord]) line = "do " + command;
+    if (inConfig && IOS_EXEC_WORDS[firstWord] && opened.device.getType() !== ASA_TYPE) {
+      line = "do " + command;
+    }
 
     cli.enterCommand(line);
     var since = iosReadPaged(cli, promptBefore, line);
@@ -714,7 +748,8 @@ function iosSummary(deviceName, results, finished) {
     saved: !!(finished && finished.saved),
   };
   if (rejected) {
-    summary.error = rejected + " of " + ran + " command(s) were rejected by IOS. See results[].output for the reason. The other commands were applied.";
+    summary.error = rejected + " of " + ran + " command(s) were rejected by IOS. See results[].output for the reason." +
+      (rejected < ran ? " The other commands were applied." : "");
   }
   return summary;
 }
@@ -729,13 +764,13 @@ startPcCommand = function (deviceName, command) {
   try {
     var device = ipc.network().getDevice(deviceName);
     if (!device) {
-      return { success: false, error: "Device " + (deviceName) + " not found" };
+      return { success: false, error: "Device " + deviceName + " not found" };
     }
     var cli = device.getCommandLine ? device.getCommandLine() : null;
     if (!cli) {
       return {
         success: false,
-        error: "Device " + (deviceName) + " has no command line (PC/Laptop/Server only)",
+        error: "Device " + deviceName + " has no command line (PC/Laptop/Server only)",
       };
     }
     var base = 0;
@@ -759,13 +794,13 @@ readPcOutput = function (deviceName) {
   try {
     var device = ipc.network().getDevice(deviceName);
     if (!device) {
-      return { success: false, error: "Device " + (deviceName) + " not found" };
+      return { success: false, error: "Device " + deviceName + " not found" };
     }
     var cli = device.getCommandLine ? device.getCommandLine() : null;
     if (!cli) {
       return {
         success: false,
-        error: "Device " + (deviceName) + " has no command line",
+        error: "Device " + deviceName + " has no command line",
       };
     }
     var full = "";
@@ -802,6 +837,16 @@ readPcOutput = function (deviceName) {
   }
 };
 
+function allCables() {
+  var cables = [];
+  var count = ipc.network().getLinkCount();
+  for (var i = 0; i < count; i++) {
+    var link = ipc.network().getLinkAt(i);
+    if (link && link.getPort1 && link.getPort2) cables.push(link);
+  }
+  return cables;
+}
+
 getNetwork = function () {
   try {
     var deviceCount = ipc.network().getDeviceCount();
@@ -811,9 +856,9 @@ getNetwork = function () {
     // Pass 1: collect in_use ports, keyed by owner + port name. Bare port
     // names collide across devices (every PC has "FastEthernet0").
     var inUseSet = {};
-    var linkCount = ipc.network().getLinkCount();
-    for (var li = 0; li < linkCount; li++) {
-      var link = ipc.network().getLinkAt(li);
+    var cables = allCables();
+    for (var li = 0; li < cables.length; li++) {
+      var link = cables[li];
       var p1 = link.getPort1();
       var p2 = link.getPort2();
       if (p1) inUseSet[portOwnerKey(p1)] = true;
@@ -852,6 +897,8 @@ getNetwork = function () {
         name: deviceName,
         model: device.getModel(),
         type: device.getType(),
+        x: Math.round(device.getCenterXCoordinate()),
+        y: Math.round(device.getCenterYCoordinate()),
         interfaces: interfaces,
       });
     }
@@ -860,8 +907,8 @@ getNetwork = function () {
     // Port.getOwnerDevice() (name-only lookup collides across devices).
     // Hidden ports surface here, so add them to the device's interface
     // list marked in_use.
-    for (var k = 0; k < linkCount; k++) {
-      var lnk = ipc.network().getLinkAt(k);
+    for (var k = 0; k < cables.length; k++) {
+      var lnk = cables[k];
       var port1 = lnk.getPort1();
       var port2 = lnk.getPort2();
       var device1Name = portOwnerName(port1, portOwner);
@@ -933,7 +980,7 @@ getDeviceInfo = function (deviceName) {
     }
     return {
       success: false,
-      error: "Device " + (deviceName) + " not found",
+      error: "Device " + deviceName + " not found",
     };
   } catch (error) {
     return fail("Error getting device info", error);
@@ -1125,15 +1172,6 @@ stepSimulation = function (direction, steps) {
   }
 };
 
-var PDU_TRAFFIC_TYPES = {
-  ICMP: 0,
-  TCP: 1,
-  UDP: 2,
-  HTTP: 17,
-  HTTPS: 18,
-  DNS: 19,
-};
-
 sendPdu = function (sourceDevice, destinationDevice) {
   try {
     var sim = ipc.simulation();
@@ -1183,7 +1221,7 @@ moveDevice = function (deviceName, x, y) {
     if (!device) {
       return { success: false, error: "Device not found: " + deviceName };
     }
-    device.moveToLocation(x, y);
+    device.moveToLocationCentered(x, y);
     return {
       success: true,
       message: "Moved " + deviceName + " to (" + x + ", " + y + ")",
@@ -1214,6 +1252,286 @@ var TRAFFIC_TYPE_NAMES = {
   "1000": "Custom", "eTrafficType_Custom": "Custom",
 };
 
+function frameStatus(frame) {
+  if (frame.isFrameAccepted()) return "accepted";
+  if (frame.isFrameDropped()) return "dropped";
+  if (frame.isFrameNotForwarded()) return "not_forwarded";
+  if (frame.isFrameUnexpected()) return "unexpected";
+  if (frame.isFrameCollidedOnLink() || frame.isFrameCollidedAtDevice()) return "collision";
+  if (frame.isFrameBuffered()) return "buffered";
+  if (frame.isFrameOnTransit()) return "in_transit";
+  if (frame.isFrameSent()) return "sent";
+  return "unknown";
+}
+
+function frameReasons(frame) {
+  var reasons = [];
+  var count = frame.getFlowChartNodeCount();
+  for (var i = 0; i < count; i++) {
+    var text = iosText(frame.getDecisionAt(i)).replace(/^\s+|\s+$/g, "");
+    if (text) reasons.push(text);
+  }
+  return reasons;
+}
+
+function describeHop(frame) {
+  var rawType = String(frame.getUserTrafficType());
+  var device = frame.getDevice();
+  var previous = frame.getPreviousDevice();
+  var inPort = frame.getInPort();
+  var hop = {
+    device: device ? device.getName() : "",
+    protocol: TRAFFIC_TYPE_NAMES[rawType] || rawType,
+    status: frameStatus(frame),
+    reasons: frameReasons(frame),
+  };
+  if (previous) hop.from = previous.getName();
+  if (inPort) hop.inPort = inPort.getName();
+  if (frame.getOutPortCount() > 0) hop.outPort = frame.getOutPort(0).getName();
+  return hop;
+}
+
+function tracePingStart(source, destination) {
+  var sim = ipc.simulation();
+  var names = [source, destination];
+  for (var i = 0; i < names.length; i++) {
+    if (!ipc.network().getDevice(names[i])) {
+      return { success: false, error: "Device not found: " + names[i] };
+    }
+  }
+  var pdus = ipc.appWindow().getUserCreatedPDU();
+  var wasSimulation = sim.isSimulationMode();
+  sim.setSimulationMode(false);
+  pdus.newScenarioBtn_clicked();
+  var error = "";
+  try {
+    sim.setSimulationMode(true);
+    var code = String(pdus.addSimplePdu(source, destination) || 0);
+    if (code !== "0") error = "PT rejected the ping (ADD_PDU_ERROR=" + code + ")";
+  } catch (e) {
+    error = "PT could not send the ping: " + e;
+  }
+  if (error) {
+    tracePingFinish(wasSimulation);
+    return { success: false, error: error };
+  }
+  return { success: true, wasSimulation: wasSimulation };
+}
+
+function tracePingStep(steps) {
+  var sim = ipc.simulation();
+  for (var i = 0; i < steps; i++) sim.forward();
+  var hops = [];
+  for (var j = 0; j < sim.getFrameInstanceCount(); j++) {
+    var frame = sim.getFrameInstanceAt(j);
+    if (!frame) continue;
+    var hop = describeHop(frame);
+    if (hop.protocol === "ICMP" || hop.protocol === "ARP") hops.push(hop);
+  }
+  return { success: true, hops: hops };
+}
+
+function tracePingFinish(wasSimulation) {
+  var sim = ipc.simulation();
+  sim.setSimulationMode(false);
+  ipc.appWindow().getUserCreatedPDU().deleteScenarioBtn_clicked();
+  if (wasSimulation) sim.setSimulationMode(true);
+  return { success: true };
+}
+
+tracePing = function (request) {
+  try {
+    var req = request || {};
+    if (req.op === "start") return tracePingStart(req.source, req.destination);
+    if (req.op === "step") return tracePingStep(req.steps);
+    if (req.op === "finish") return tracePingFinish(req.wasSimulation);
+    if (req.op === "pause" || req.op === "resend") {
+      ipc.simulation().setSimulationMode(req.op === "resend");
+      return { success: true };
+    }
+    return { success: false, error: "Unknown tracePing op: " + req.op };
+  } catch (error) {
+    return fail("Error tracing ping", error);
+  }
+};
+
+var DRAWING_COLORS = {
+  blue: [0, 123, 255],
+  green: [40, 167, 69],
+  red: [220, 53, 69],
+  orange: [253, 126, 20],
+  purple: [111, 66, 193],
+  gray: [108, 117, 125],
+};
+
+function lineScale(canvas) {
+  var span = 1000;
+  var id = canvas.drawLine(0, 0, span, span, canvas.getIncNoteZOrder(), 1, 255, 255, 255);
+  var at = canvas.getLineItemData(id);
+  canvas.removeCanvasItem(id);
+  var x = Number(at[0]);
+  var y = Number(at[1]);
+  var perX = (Number(at[2]) - x) / span || 1;
+  var perY = (Number(at[3]) - y) / span || 1;
+  return {
+    x: function (value) { return Math.round((value - x) / perX); },
+    y: function (value) { return Math.round((value - y) / perY); },
+  };
+}
+
+function logicalCanvas() {
+  return ipc.appWindow().getActiveWorkspace().getLogicalWorkspace();
+}
+
+addNote = function (text, x, y) {
+  try {
+    var canvas = logicalCanvas();
+    var id = String(canvas.addNote(x, y, canvas.getIncNoteZOrder(), text));
+    return { success: true, ids: [id] };
+  } catch (error) {
+    return fail("Error adding note", error);
+  }
+};
+
+drawZone = function (label, deviceNames, color) {
+  try {
+    var rgb = DRAWING_COLORS[color || "blue"];
+    if (!rgb) return { success: false, error: "Unknown color: " + color };
+    if (!deviceNames || !deviceNames.length) {
+      return { success: false, error: "deviceNames is empty" };
+    }
+    var xs = [];
+    var ys = [];
+    for (var i = 0; i < deviceNames.length; i++) {
+      var device = ipc.network().getDevice(deviceNames[i]);
+      if (!device) return { success: false, error: "Device not found: " + deviceNames[i] };
+      xs.push(device.getCenterXCoordinate());
+      ys.push(device.getCenterYCoordinate());
+    }
+    var left = Math.round(Math.min.apply(null, xs)) - 60;
+    var right = Math.round(Math.max.apply(null, xs)) + 60;
+    var top = Math.round(Math.min.apply(null, ys)) - 60;
+    var bottom = Math.round(Math.max.apply(null, ys)) + 60;
+    var sides = [
+      [left, top, right, top],
+      [right, top, right, bottom],
+      [right, bottom, left, bottom],
+      [left, bottom, left, top],
+    ];
+    var canvas = logicalCanvas();
+    var scale = lineScale(canvas);
+    var ids = [];
+    for (var s = 0; s < sides.length; s++) {
+      var side = sides[s];
+      ids.push(String(canvas.drawLine(
+        scale.x(side[0]), scale.y(side[1]), scale.x(side[2]), scale.y(side[3]),
+        canvas.getIncNoteZOrder(), 3, rgb[0], rgb[1], rgb[2]
+      )));
+    }
+    ids.push(String(canvas.addNote(left + 8, top + 6, canvas.getIncNoteZOrder(), label)));
+    return { success: true, ids: ids };
+  } catch (error) {
+    return fail("Error drawing zone", error);
+  }
+};
+
+removeDrawings = function (ids) {
+  try {
+    var canvas = logicalCanvas();
+    var removed = [];
+    var notFound = [];
+    for (var i = 0; i < ids.length; i++) {
+      (canvas.removeCanvasItem(ids[i]) ? removed : notFound).push(ids[i]);
+    }
+    return { success: notFound.length === 0, removed: removed, notFound: notFound };
+  } catch (error) {
+    return fail("Error removing drawings", error);
+  }
+};
+
+var IDLE_PROGRAMS = { 36: "Blink (JavaScript)", 37: "Blink (Python)" };
+
+function startedPrograms(device) {
+  var log = iosText(device.getProgrammingSerialOutputs());
+  var starts = log.match(/^Starting .+ \((JavaScript|Python)\)\.\.\.$/gm) || [];
+  var names = [];
+  for (var i = starts.length - 1; i >= 0; i--) {
+    names.push(starts[i].slice("Starting ".length, -3));
+  }
+  return names;
+}
+
+function prepareProgram(device) {
+  var names = startedPrograms(device);
+  var project = names.filter(function (name) { return device.isProjectRunning(name); })[0];
+  var started = false;
+  if (!project) {
+    project = names[0] || IDLE_PROGRAMS[device.getType()] || "";
+    started = !!project && device.runProject(project, "") === true;
+    if (!started) {
+      return { success: false, error: device.getName() + " has no running program" };
+    }
+  }
+  return {
+    success: true,
+    project: project,
+    language: /\(Python\)$/.test(project) ? "Python" : "JavaScript",
+    started: started,
+  };
+}
+
+function runInProgram(device, project, code) {
+  if (/\bReal(HTTP|WS|TCP|UDP)/.test(code) && !ipc.options().isExternalNetworkAccessEnabled()) {
+    return {
+      success: false,
+      error: "This code uses the real network, which is switched off. Ask the user, then call setInternetAccess.",
+    };
+  }
+  var since = iosText(device.getProgrammingSerialOutputs()).length;
+  if (device.runCodeInProject(project, code) !== true) {
+    return { success: false, error: "Packet Tracer refused to run code on " + device.getName() };
+  }
+  return { success: true, since: since };
+}
+
+deviceProgram = function (deviceName, request) {
+  try {
+    var req = request || {};
+    var device = ipc.network().getDevice(deviceName);
+    if (!device) return { success: false, error: "Device not found: " + deviceName };
+    if (!device.runCodeInProject) {
+      return {
+        success: false,
+        error: deviceName + " cannot run programs. Use an SBC-PT, an MCU-PT or a smart device such as Light.",
+      };
+    }
+    if (req.op === "prepare") return prepareProgram(device);
+    if (req.op === "run") return runInProgram(device, req.project, iosText(req.code));
+    if (req.op === "read") {
+      var log = iosText(device.getProgrammingSerialOutputs());
+      return { success: true, output: log.length < req.since ? log : log.slice(req.since) };
+    }
+    return { success: false, error: "Unknown deviceProgram op: " + req.op };
+  } catch (error) {
+    return fail("Error running device code", error);
+  }
+};
+
+setInternetAccess = function (enabled) {
+  try {
+    var options = ipc.options();
+    var before = options.isExternalNetworkAccessEnabled();
+    options.setEnableExternalNetworkAccess(enabled === true);
+    return {
+      success: true,
+      enabled: options.isExternalNetworkAccessEnabled(),
+      wasEnabled: before,
+    };
+  } catch (error) {
+    return fail("Error changing internet access", error);
+  }
+};
+
 getPduResults = function (types) {
   try {
     var sim = ipc.simulation();
@@ -1238,22 +1556,12 @@ getPduResults = function (types) {
 
       if (typeFilter && !typeFilter[typeName.toUpperCase()]) continue;
 
-      var status = "unknown";
-      if (fi.isFrameAccepted())          status = "accepted";
-      else if (fi.isFrameDropped())      status = "dropped";
-      else if (fi.isFrameNotForwarded()) status = "not_forwarded";
-      else if (fi.isFrameUnexpected())   status = "unexpected";
-      else if (fi.isFrameCollidedOnLink() || fi.isFrameCollidedAtDevice()) status = "collision";
-      else if (fi.isFrameBuffered())     status = "buffered";
-      else if (fi.isFrameOnTransit())    status = "in_transit";
-      else if (fi.isFrameSent())         status = "sent";
-
       frames.push({
         index: i,
         source: fi.getSourceString(),
         destination: fi.getDestinationString(),
         trafficType: typeName,
-        status: status,
+        status: frameStatus(fi),
       });
     }
     return {
@@ -1400,6 +1708,197 @@ removeLink = function (links) {
     };
   } catch (error) {
     return fail("Error removing links", error);
+  }
+};
+
+var WIRELESS_CARDS = { 8: "PT-HOST-NM-1W", 18: "PT-LAPTOP-NM-1W" };
+
+function macKey(mac) {
+  var key = String(mac || "").replace(/[^0-9a-f]/gi, "").toLowerCase();
+  return /^0*$/.test(key) ? "" : key;
+}
+
+function joinedApMac(device) {
+  try {
+    return macKey(device.getProcess("WirelessClientProcess").getCurrentApMac());
+  } catch (e) {
+    return "";
+  }
+}
+
+function fitWirelessCard(device, model) {
+  var old = "";
+  try {
+    old = String(device.getRootModule().getModuleAt(0).getModuleNameAsString() || "");
+  } catch (e) {}
+  device.setPower(false);
+  try {
+    device.removeModule("0");
+    device.addModule("0", allModuleTypes[model], model);
+    if (wirelessPort(device)) return true;
+    if (allModuleTypes[old] !== undefined) {
+      device.addModule("0", allModuleTypes[old], old);
+    }
+    return false;
+  } finally {
+    device.setPower(true);
+  }
+}
+
+startWireless = function (deviceName) {
+  try {
+    var device = ipc.network().getDevice(deviceName);
+    if (!device) {
+      return { success: false, error: "Device " + deviceName + " not found" };
+    }
+
+    if (wirelessPort(device)) {
+      if (!joinedApMac(device)) {
+        device.setPower(false);
+        device.setPower(true);
+      }
+      return { success: true, cardInstalled: false };
+    }
+
+    var model = WIRELESS_CARDS[device.getType()];
+    if (!model) {
+      return {
+        success: false,
+        error: deviceName + " cannot use Wi-Fi. Use a laptop, PC, tablet or smartphone.",
+      };
+    }
+    var wired = wiredHostPort(device);
+    if (wired && wired.getLink()) {
+      return {
+        success: false,
+        error: deviceName + " has a cable on " + wired.getName() +
+          ". The Wi-Fi card replaces that port, so remove the cable with removeLink first.",
+      };
+    }
+    if (!fitWirelessCard(device, model)) {
+      return { success: false, error: "Packet Tracer refused the Wi-Fi card " + model + " in " + deviceName };
+    }
+    return { success: true, cardInstalled: true };
+  } catch (error) {
+    return fail("Error starting Wi-Fi", error);
+  }
+};
+
+readWireless = function (deviceName) {
+  try {
+    var device = ipc.network().getDevice(deviceName);
+    if (!device) {
+      return { success: false, error: "Device " + deviceName + " not found" };
+    }
+    var port = wirelessPort(device);
+    if (!port) {
+      return { success: false, error: deviceName + " has no Wi-Fi port" };
+    }
+
+    var apMac = joinedApMac(device);
+    var joined = null;
+    var accessPoints = [];
+    var count = ipc.network().getDeviceCount();
+    for (var i = 0; i < count; i++) {
+      var other = ipc.network().getDeviceAt(i);
+      var radio = null;
+      try { radio = other.getProcess("WirelessServerProcess"); } catch (e) {}
+      if (!radio) continue;
+      var ap = { name: other.getName(), ssid: null, open: null };
+      try { ap.ssid = String(radio.getSsid()); } catch (e1) {}
+      try { ap.open = Number(radio.getEncryptType()) === 0; } catch (e2) {}
+      try {
+        if (apMac && macKey(radio.getPort().getMacAddress()) === apMac) joined = ap.name;
+      } catch (e3) {}
+      accessPoints.push(ap);
+    }
+
+    return {
+      success: true,
+      associated: apMac !== "",
+      accessPoint: joined,
+      interface: port.getName(),
+      ipaddress: String(port.getIpAddress()),
+      subnetMask: String(port.getSubnetMask()),
+      accessPoints: accessPoints,
+    };
+  } catch (error) {
+    return fail("Error reading Wi-Fi", error);
+  }
+};
+
+saveNetwork = function (path, overwrite) {
+  try {
+    var fm = ipc.systemFileManager();
+    var folder = String(path).replace(/\/[^\/]*$/, "") || "/";
+    if (!fm.directoryExists(folder)) {
+      return { success: false, error: "Folder does not exist: " + folder };
+    }
+    var existed = fm.fileExists(path);
+    if (existed && overwrite !== true) {
+      return {
+        success: false,
+        error: "File already exists: " + path + ". Pass overwrite=true to replace it, or use another name.",
+      };
+    }
+    var stamp = function () {
+      return fm.getFileModificationTime(path) + "|" + fm.getFileCheckSum(path);
+    };
+    var before = existed ? stamp() : null;
+
+    ipc.appWindow().fileSaveAsNoPrompt(path, false);
+
+    var size = fm.fileExists(path) ? fm.getFileSize(path) : 0;
+    if (!(size > 0) || (existed && stamp() === before)) {
+      return {
+        success: false,
+        error: "Packet Tracer did not write " + path + ". Check that the folder and file are writable.",
+      };
+    }
+    return { success: true, message: "Network saved to " + path, path: path, bytes: size };
+  } catch (error) {
+    return fail("Error saving network", error);
+  }
+};
+
+function visibleDeviceCount() {
+  var total = ipc.network().getDeviceCount();
+  var visible = 0;
+  for (var i = 0; i < total; i++) {
+    if (!HIDDEN_DEVICE_TYPES[ipc.network().getDeviceAt(i).getType()]) visible++;
+  }
+  return visible;
+}
+
+openNetwork = function (path, discardCurrent) {
+  try {
+    if (!ipc.systemFileManager().fileExists(path)) {
+      return { success: false, error: "File not found: " + path };
+    }
+    var current = visibleDeviceCount();
+    if (current > 0 && discardCurrent !== true) {
+      return {
+        success: false,
+        error: "The workspace has " + current + " device(s) that opening a file would discard. " +
+          "Save them with saveNetwork first, then pass discardCurrent=true.",
+      };
+    }
+    ipc.appWindow().fileNew(false);
+    var code = Number(ipc.appWindow().fileOpen(path));
+    if (code !== 0) {
+      return {
+        success: false,
+        error: "Packet Tracer could not open " + path + " (code " + code + "). The workspace is now empty.",
+      };
+    }
+    return {
+      success: true,
+      message: "Opened " + path,
+      path: path,
+      deviceCount: visibleDeviceCount(),
+    };
+  } catch (error) {
+    return fail("Error opening network", error);
   }
 };
 

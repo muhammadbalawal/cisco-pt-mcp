@@ -21,6 +21,7 @@ from typing import Any
 DEFAULT_COMMAND_TIMEOUT_MS = 30000
 MAX_COMMAND_TIMEOUT_MS = 120000
 POLL_INTERVAL_S = 0.4
+BOOT_TIMEOUT_S = 60.0
 
 
 def split_commands(commands: Any) -> list[str]:
@@ -37,22 +38,26 @@ def split_commands(commands: Any) -> list[str]:
     return str(commands).splitlines()
 
 
-def summarize(device_name: str, results: list[dict], finished: dict | None) -> dict:
+def summarize(device_name: str, results: list[dict], finished: dict) -> dict:
     ran = [r for r in results if not r.get("skipped")]
     rejected = [r for r in ran if r.get("rejected")]
     timed_out = [r for r in ran if r.get("timedOut")]
-    saved = bool(finished and finished.get("saved"))
+    unread = [r for r in ran if r.get("error")]
+    applied = len(ran) - len(rejected) - len(timed_out) - len(unread)
+    saved = bool(finished.get("saved"))
 
     message = f"{len(ran)} command(s) run on {device_name}"
     if rejected:
         message += f", {len(rejected)} rejected by IOS"
     if timed_out:
         message += f", {len(timed_out)} timed out"
+    if unread:
+        message += f", {len(unread)} with unreadable output"
     if saved:
         message += "; configuration saved"
 
     summary: dict[str, Any] = {
-        "success": not rejected and not timed_out,
+        "success": not rejected and not timed_out and not unread,
         "message": message,
         "results": results,
         "saved": saved,
@@ -67,16 +72,21 @@ def summarize(device_name: str, results: list[dict], finished: dict | None) -> d
         problems.append(
             f"{len(timed_out)} command(s) did not finish in time and were stopped"
         )
+    if unread:
+        problems.append(
+            f"the output of {len(unread)} command(s) could not be read "
+            f"(see results[].error for the reason)"
+        )
     if problems:
-        summary["error"] = "; ".join(problems) + ". The other commands were applied."
+        summary["error"] = "; ".join(problems) + "."
+        if applied:
+            summary["error"] += " The other commands were applied."
     return summary
 
 
-def _unsupported(result: Any) -> bool:
-    return (
-        isinstance(result, dict)
-        and result.get("success") is False
-        and "unsupported tool" in str(result.get("error", ""))
+def _unsupported(result: dict) -> bool:
+    return result.get("success") is False and "unsupported tool" in str(
+        result.get("error", "")
     )
 
 
@@ -104,35 +114,25 @@ async def configure_ios_device(
         )
 
     prepared = await session({"op": "prepare"})
+    boot_deadline = time.monotonic() + BOOT_TIMEOUT_S
+    while prepared.get("booting") and time.monotonic() < boot_deadline:
+        await asyncio.sleep(poll_interval)
+        prepared = await session({"op": "prepare"})
     if _unsupported(prepared):
         # Extension predates iosSession: fall back to the single call.
         return await bridge.call_tool(
             "configureIosDevice",
             {"deviceName": device_name, "commands": "\n".join(lines), "save": save},
         )
-    if not isinstance(prepared, dict) or not prepared.get("success"):
-        return (
-            prepared
-            if isinstance(prepared, dict)
-            else {
-                "success": False,
-                "error": f"iosSession prepare failed: {prepared!r}",
-            }
-        )
+    if not prepared.get("success"):
+        return prepared
 
     results: list[dict] = []
     start = 0
     while start < len(lines):
         sent = await session({"op": "send", "commands": lines, "start": start})
-        if not isinstance(sent, dict) or not sent.get("success"):
-            return (
-                sent
-                if isinstance(sent, dict)
-                else {
-                    "success": False,
-                    "error": f"iosSession send failed: {sent!r}",
-                }
-            )
+        if not sent.get("success"):
+            return sent
         results.extend(sent.get("results") or [])
         pending = sent.get("pending")
         if not pending:
@@ -148,10 +148,8 @@ async def configure_ios_device(
         while True:
             await asyncio.sleep(poll_interval)
             read = await session({"op": "read", "pending": pending})
-            if not isinstance(read, dict) or not read.get("success"):
-                entry["error"] = str(
-                    read.get("error") if isinstance(read, dict) else read
-                )
+            if not read.get("success"):
+                entry["error"] = str(read.get("error") or "unknown error")
                 break
             entry["output"] = read.get("output", "")
             if read.get("done"):
@@ -169,6 +167,4 @@ async def configure_ios_device(
         start = int(pending.get("index", start)) + 1
 
     finished = await session({"op": "finish", "save": bool(save)})
-    return summarize(
-        device_name, results, finished if isinstance(finished, dict) else None
-    )
+    return summarize(device_name, results, finished)

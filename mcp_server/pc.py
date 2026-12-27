@@ -15,7 +15,6 @@ import re
 import time
 from typing import Any
 
-PC_PROMPT_RE = re.compile(r"^[A-Za-z]:\\.*>\s*$")
 PC_TAIL_RE = re.compile(r"(?:^|\n)[A-Za-z]:\\[^\r\n]*>\s*$")
 
 DEFAULT_TIMEOUT_MS = 15000
@@ -37,15 +36,8 @@ async def run_pc_command(
     started = await bridge.call_tool(
         "startPcCommand", {"deviceName": device_name, "command": command}
     )
-    if not isinstance(started, dict) or not started.get("success"):
-        return (
-            started
-            if isinstance(started, dict)
-            else {
-                "success": False,
-                "error": f"startPcCommand failed: {started!r}",
-            }
-        )
+    if not started.get("success"):
+        return started
 
     deadline = time.monotonic() + timeout_ms / 1000.0
     last_output = ""
@@ -54,15 +46,8 @@ async def run_pc_command(
     while True:
         await asyncio.sleep(poll_interval)
         read = await bridge.call_tool("readPcOutput", {"deviceName": device_name})
-        if not isinstance(read, dict) or not read.get("success"):
-            return (
-                read
-                if isinstance(read, dict)
-                else {
-                    "success": False,
-                    "error": f"readPcOutput failed: {read!r}",
-                }
-            )
+        if not read.get("success"):
+            return read
         output = str(read.get("output", ""))
         prompt = str(read.get("prompt", ""))
         now = time.monotonic()

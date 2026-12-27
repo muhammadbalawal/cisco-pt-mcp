@@ -9,9 +9,9 @@ MCP client --stdio--> mcp_server (Python) --Socket.IO on 127.0.0.1:7531--> PT ex
 ```
 
 - `mcp_server/server.py`: MCP entry point (`cisco-pt-mcp` script). Logs go to stderr because stdout carries MCP framing.
-- `mcp_server/bridge.py`: `PTBridge`, the Socket.IO server. It sends `tool_call` `{tool_call_id, tool_name, tool_input}` and waits for the matching `tool_result`. Only one plugin is connected at a time.
+- `mcp_server/bridge.py`: `PTBridge`, the Socket.IO server. It sends `tool_call` `{tool_call_id, tool_name, tool_input}` and waits for the matching `tool_result`. Several extensions can be connected; each gets a window number (`use_window`, `listWindows`).
 - `mcp_server/tools.py`: the tool schemas shown to MCP clients (`TOOLS`) and the internal-only ones (`_INTERNAL_TOOLS`).
-- `mcp_server/slots.py`, `pc.py`, `ios.py`: Python-side logic for `addModule`, `runPcCommand`, and `configureIosDevice`.
+- `mcp_server/slots.py`, `pc.py`, `ios.py`, `wireless.py`, `files.py`, `trace.py`, `programs.py`, `windows.py`: Python-side logic for `addModule`, `runPcCommand`, `configureIosDevice`, `connectWireless`, `saveNetwork`/`openNetwork`, `explainPing`, `runDeviceCode`, and `listWindows`.
 - `extension/source/interface/interface.js`: the webview that connects to the bridge and runs `$se('runCode', 'return <fn>(<args>);')`.
 - `extension/source/userfunctions.js`: the functions that do the real work in Packet Tracer. Each one returns `{ success, ... }`.
 - `extension/source/runcode.js`: `runCode`, plus dev mode (`devReload`, `devCall`).
@@ -44,13 +44,15 @@ CI (`.github/workflows/ci.yml`) runs ruff, pytest on Python 3.10 to 3.13, and a 
 uv run --extra dev pytest
 ```
 
-`tests/test_smoke.py` runs offline, so no Packet Tracer is needed.
+`tests/test_smoke.py` and `tests/test_extension_js.py` run offline, so no Packet Tracer is needed. The second one runs `userfunctions.js` in Node against a fake Packet Tracer and is skipped when Node is not installed.
 
 Live checks are in `tests/e2e_live.py`. They are not part of pytest. The script talks to the bridge directly, without an MCP client, so port 7531 must be free: close any MCP client that is running cisco-pt-mcp first. Then open PT with an empty workspace, open Extensions -> Packet Tracer MCP, and run:
 
 ```sh
 uv run python tests/e2e_live.py [--cleanup]
 ```
+
+`tests/e2e_wireless_files.py` checks the device models, Wi-Fi, and saving/opening files the same way. With `--dev` it uses `userfunctions.js` from disk (see Dev mode).
 
 To call a single extension function the same way, use `uv run python tests/pt_call.py <tool> ['<json args>']`. For example, `tests/pt_call.py devCall '{"name": "getWorkspaceImage", "args": ["PNG"]}'`. Image results are saved to `tests/.live/`, which is gitignored.
 

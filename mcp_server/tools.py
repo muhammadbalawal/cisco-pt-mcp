@@ -10,8 +10,9 @@ from __future__ import annotations
 # branch covers ports PT never enumerates but still resolves by name in
 # createLink ("RS 232", USB, Coaxial...).
 INTERFACE_PATTERN = (
-    r"^((GigabitEthernet|FastEthernet|Ethernet|Serial|Console|RS232|AUX|Vlan|Port|Gi|Fa|Se)"
-    r"( ?\d+)?(/\d+){0,2}|RS ?232|RS-232|Aux|USB ?\d*|Coaxial ?\d*|Cellular ?\d*)$"
+    r"^((GigabitEthernet|FastEthernet|Ethernet|Management|Serial|Console|RS232|AUX|Vlan|Port|Gi|Fa|Se)"
+    r"( ?\d+)?(/\d+){0,2}|RS ?232|RS-232|Aux|USB ?\d*|Coaxial ?\d*|Cellular ?\d*"
+    r"|Modem ?\d*|Internet|Switch|PC)$"
 )
 
 # Cable types accepted by addLink / buildTopology. Keep aligned with
@@ -34,6 +35,57 @@ LINK_TYPES = [
     "custom_io",
 ]
 
+# Device models accepted by addDevice / buildTopology. Each one must exist in
+# allDeviceTypes in extension/source/devices.js.
+DEVICE_MODELS = [
+    "2911",
+    "1841",
+    "1941",
+    "2811",
+    "2901",
+    "ISR4321",
+    "ISR4331",
+    "2960-24TT",
+    "2950-24",
+    "2950T-24",
+    "3560-24PS",
+    "3650-24PS",
+    "Switch-PT",
+    "Hub-PT",
+    "AccessPoint-PT",
+    "Linksys-WRT300N",
+    "HomeRouter-PT-AC",
+    "5505",
+    "5506-X",
+    "Cloud-PT",
+    "DSL-Modem-PT",
+    "Cable-Modem-PT",
+    "PC-PT",
+    "Laptop-PT",
+    "Server-PT",
+    "Printer-PT",
+    "TabletPC-PT",
+    "SMARTPHONE-PT",
+    "7960",
+    "SBC-PT",
+    "MCU-PT",
+    "Light",
+    "Street Lamp",
+    "Fan",
+    "Door",
+    "Garage Door",
+    "Window",
+    "Webcam",
+    "Motion Detector",
+    "Smoke Detector",
+    "Fire Sprinkler",
+    "Siren",
+    "Thermostat",
+    "Temperature Monitor",
+    "Old Car",
+    "LCD",
+]
+
 TOOLS: list[dict] = [
     {
         "name": "addDevice",
@@ -52,24 +104,17 @@ TOOLS: list[dict] = [
                 },
                 "deviceModel": {
                     "type": "string",
-                    "enum": [
-                        "2911",
-                        "1941",
-                        "2811",
-                        "2901",
-                        "2960-24TT",
-                        "2950-24",
-                        "3560-24PS",
-                        "PC-PT",
-                        "Server-PT",
-                        "Laptop-PT",
-                        "Printer-PT",
-                        "Hub-PT",
-                    ],
+                    "enum": DEVICE_MODELS,
                     "description": (
-                        "Device model. Router: 2911/1941/2811/2901. "
-                        "Switch: 2960-24TT/2950-24/3560-24PS. "
-                        "End device: PC-PT/Server-PT/Laptop-PT/Printer-PT."
+                        "Device model. Router: 2911/1841/1941/2811/2901/"
+                        "ISR4321/ISR4331. Switch: 2960-24TT/2950-24/2950T-24/"
+                        "Switch-PT, layer 3: 3560-24PS/3650-24PS. Wi-Fi: "
+                        "AccessPoint-PT, or the routers Linksys-WRT300N/"
+                        "HomeRouter-PT-AC. Firewall (ASA): 5505/5506-X. WAN: "
+                        "Cloud-PT/DSL-Modem-PT/Cable-Modem-PT. End device: "
+                        "PC-PT/Laptop-PT/Server-PT/Printer-PT/TabletPC-PT/"
+                        "SMARTPHONE-PT, IP phone: 7960. Port names differ per "
+                        "model: read them with getDeviceInfo before addLink."
                     ),
                 },
                 "x": {"type": "number", "description": "X coordinate on workspace."},
@@ -83,8 +128,8 @@ TOOLS: list[dict] = [
         "description": (
             "Add an interface module to a device. Powers the device off, "
             "installs the module, powers it back on. The slot is a path "
-            'string — e.g. a WIC/HWIC bay on a 2811 is "0/0" (verified '
-            "live: installs Serial0/0/0 + Serial0/0/1). If you pass a bare "
+            'string. For example, a WIC-2T in slot "0/0" of a 2811 adds '
+            "Serial0/0/0 and Serial0/0/1. If you pass a bare "
             'integer N, the paths "N", "0/N" and "N/0" are tried '
             "automatically."
         ),
@@ -139,7 +184,7 @@ TOOLS: list[dict] = [
                         "Cable type. 'auto' resolves the type from the two "
                         "port types (recommended default). 'console' uses "
                         'the hidden ports "RS 232" (PC) and "Console" '
-                        "(router) — they are not listed by getDeviceInfo but "
+                        "(router). They are not listed by getDeviceInfo but "
                         "connect fine by name; misspellings are retried "
                         "automatically. 'serial' needs a serial module on "
                         "both devices: install one with addModule first "
@@ -197,7 +242,11 @@ TOOLS: list[dict] = [
     },
     {
         "name": "configurePcIp",
-        "description": "Configure IP settings on a PC or end device.",
+        "description": (
+            "Configure IP settings on a PC or end device, on its cable port or, "
+            "for a device on Wi-Fi, its wireless port. Call connectWireless "
+            "before this for Wi-Fi."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -226,8 +275,8 @@ TOOLS: list[dict] = [
     {
         "name": "configureIosDevice",
         "description": (
-            "Run IOS commands on a router or switch and return the output of "
-            "each one. Commands are typed into the device console starting "
+            "Run IOS commands on a router, switch or firewall (ASA) and return "
+            "the output of each one. Commands are typed into the device console starting "
             "from global config mode, so do not send 'enable' or 'configure "
             "terminal'. Exec commands (show, ping, traceroute, write, copy, "
             "clear, debug) work from here too: they are run with 'do' "
@@ -319,7 +368,8 @@ TOOLS: list[dict] = [
         "name": "setSimulationMode",
         "description": (
             "Switch Packet Tracer between simulation mode and realtime mode. "
-            "Simulation mode is required before sending PDUs or stepping through traffic."
+            "stepSimulation and getPduResults need simulation mode. sendPdu turns "
+            "it on by itself."
         ),
         "inputSchema": {
             "type": "object",
@@ -438,7 +488,7 @@ TOOLS: list[dict] = [
     {
         "name": "getPduResults",
         "description": (
-            "Read the outcome of PDUs in the current simulation — "
+            "Read the outcome of PDUs in the current simulation: "
             "source, destination, traffic type, and status (accepted/dropped/in_transit/etc). "
             "Call after stepSimulation to verify connectivity. "
             "Use the types filter to show only ICMP, TCP, etc. and hide STP/DTP background noise."
@@ -488,8 +538,7 @@ TOOLS: list[dict] = [
             '"ping 192.168.1.2", "ipconfig", "telnet 192.168.0.1") and '
             "return {success, output, prompt}. Long-running commands are "
             "polled until output settles and the C:\\> prompt returns, or "
-            "timeoutMs expires. Requires the current PT extension "
-            "(verified live on PT 8.0 and 9.0.1)."
+            "timeoutMs expires. Requires the current PT extension."
         ),
         "inputSchema": {
             "type": "object",
@@ -517,7 +566,7 @@ TOOLS: list[dict] = [
         "description": (
             "Build a topology in ONE call: add devices, create links, and optionally "
             "configure PC IPs. Prefer this over many sequential addDevice/addLink/"
-            "configurePcIp calls — it is much faster because it avoids repeated MCP "
+            "configurePcIp calls. It is much faster because it avoids repeated MCP "
             "round-trips. Order: devices first, then links, then pcConfigs."
         ),
         "inputSchema": {
@@ -532,20 +581,7 @@ TOOLS: list[dict] = [
                             "deviceName": {"type": "string"},
                             "deviceModel": {
                                 "type": "string",
-                                "enum": [
-                                    "2911",
-                                    "1941",
-                                    "2811",
-                                    "2901",
-                                    "2960-24TT",
-                                    "2950-24",
-                                    "3560-24PS",
-                                    "PC-PT",
-                                    "Server-PT",
-                                    "Laptop-PT",
-                                    "Printer-PT",
-                                    "Hub-PT",
-                                ],
+                                "enum": DEVICE_MODELS,
                             },
                             "x": {"type": "number"},
                             "y": {"type": "number"},
@@ -615,12 +651,232 @@ TOOLS: list[dict] = [
             "required": [],
         },
     },
+    {
+        "name": "connectWireless",
+        "description": (
+            "Put a laptop, PC, tablet or smartphone on Wi-Fi. Fits a Wi-Fi card "
+            "if the device has none (this replaces its cable port, so the "
+            "device must not be cabled), then waits until it joins and returns "
+            "the access point. The workspace needs an AccessPoint-PT or a Wi-Fi "
+            "router first. Only open networks with the default name can be "
+            "joined: Wi-Fi passwords have to be set by hand in Packet Tracer. "
+            "Set the IP afterwards with configurePcIp."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "deviceName": {
+                    "type": "string",
+                    "description": "Laptop, PC, tablet or smartphone name (must exist).",
+                },
+            },
+            "required": ["deviceName"],
+        },
+    },
+    {
+        "name": "saveNetwork",
+        "description": (
+            "Save the open network as a .pkt file. Refuses to replace an "
+            "existing file unless overwrite is true; only pass that when the "
+            "user agreed to replace it."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": (
+                        "Full path, e.g. ~/Documents/lab3.pkt. The folder must "
+                        "exist. .pkt is added when missing."
+                    ),
+                },
+                "overwrite": {
+                    "type": "boolean",
+                    "description": "Replace the file if it exists (default false).",
+                },
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "openNetwork",
+        "description": (
+            "Open a .pkt file in Packet Tracer. This closes the current network. "
+            "Refuses when the workspace has devices unless discardCurrent is "
+            "true; save with saveNetwork first, or ask the user."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Full path of the .pkt file, e.g. ~/Documents/lab3.pkt.",
+                },
+                "discardCurrent": {
+                    "type": "boolean",
+                    "description": (
+                        "Close the current network without saving it (default false)."
+                    ),
+                },
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "explainPing",
+        "description": (
+            "Ping from one device to another and explain the result hop by hop, "
+            "using Packet Tracer's own reasons. When the ping fails, stoppedAt "
+            "names the device that stopped it and why holds the reasons, e.g. "
+            "an access list or a missing route. Use this first when something "
+            "cannot be reached. Runs in simulation mode and switches back."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "sourceDevice": {
+                    "type": "string",
+                    "description": "Name of the device that sends the ping.",
+                },
+                "destinationDevice": {
+                    "type": "string",
+                    "description": "Name of the device to reach.",
+                },
+            },
+            "required": ["sourceDevice", "destinationDevice"],
+        },
+    },
+    {
+        "name": "addNote",
+        "description": (
+            "Write a text note on the logical workspace. Returns its id for "
+            "removeDrawings."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string", "description": "Text of the note."},
+                "x": {"type": "integer", "description": "X coordinate."},
+                "y": {"type": "integer", "description": "Y coordinate."},
+            },
+            "required": ["text", "x", "y"],
+        },
+    },
+    {
+        "name": "drawZone",
+        "description": (
+            "Draw a labeled colored box around devices, e.g. one per VLAN, "
+            "subnet or office. Place the devices first: the box does not follow "
+            "them. Returns ids for removeDrawings."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "description": 'Name shown in the box, e.g. "Sales VLAN 10".',
+                },
+                "deviceNames": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Devices to put inside the box.",
+                },
+                "color": {
+                    "type": "string",
+                    "enum": ["blue", "green", "red", "orange", "purple", "gray"],
+                    "description": "Color of the box (default blue).",
+                },
+            },
+            "required": ["label", "deviceNames"],
+        },
+    },
+    {
+        "name": "removeDrawings",
+        "description": "Remove notes and boxes by the ids addNote and drawZone returned.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Ids to remove.",
+                },
+            },
+            "required": ["ids"],
+        },
+    },
+    {
+        "name": "runDeviceCode",
+        "description": (
+            "Run code inside a programmable device and return what it prints. "
+            "SBC-PT runs Python. MCU-PT and smart devices (Light, Siren, Old Car...) "
+            "run an old JavaScript without array methods such as map, where "
+            "Serial.println prints. The code is added to the device's own program, "
+            "so it can call that program's functions. Examples: 'setState(2)' "
+            "turns a Light on; 'setState(1)' sets off a Siren; 'function loop() { "
+            "if (getX() < 700) moveBy(6, 0); delay(50); }' drives an Old Car to "
+            "x=700. Always stop moving devices at an edge, or Packet Tracer gets "
+            "slow. Never wait or loop forever outside loop(). An error stops the "
+            "program; the next call restarts it, without functions added before. "
+            "RealHTTPServer and RealHTTPClient reach the user's real network: that "
+            "needs setInternetAccess, and the user must click Yes on a popup. "
+            "Anyone on the same network can open a page served this way."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "deviceName": {
+                    "type": "string",
+                    "description": "Name of the programmable device.",
+                },
+                "code": {
+                    "type": "string",
+                    "description": "Python for SBC-PT, JavaScript for the others.",
+                },
+            },
+            "required": ["deviceName", "code"],
+        },
+    },
+    {
+        "name": "setInternetAccess",
+        "description": (
+            "Turn Packet Tracer's setting 'Enable External Network Access from "
+            "Device Scripts' on or off. It lets programs inside simulated devices "
+            "use the user's real network, so only turn it on when the user agreed. "
+            "Turn it off again afterwards if wasEnabled was false."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "enabled": {"type": "boolean", "description": "true = on."},
+            },
+            "required": ["enabled"],
+        },
+    },
+    {
+        "name": "listWindows",
+        "description": (
+            "List the open Packet Tracer windows with their devices. When several "
+            "are open, pass the window number to every other tool."
+        ),
+        "inputSchema": {"type": "object", "properties": {}, "required": []},
+    },
 ]
 
 # Internal bridge functions — callable through PTBridge.call_tool by the
 # Python side (e.g. runPcCommand's start/poll helpers) but never listed
 # to MCP clients.
 _INTERNAL_TOOLS: list[dict] = [
+    {
+        "name": "deviceProgram",
+        "description": "Internal: one step of running code on a device.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "tracePing",
+        "description": "Internal: one step of an explained ping.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
     {
         "name": "startPcCommand",
         "description": "Internal: start a PC Command Prompt command.",
@@ -634,6 +890,16 @@ _INTERNAL_TOOLS: list[dict] = [
     {
         "name": "readPcOutput",
         "description": "Internal: read PC Command Prompt output since baseline.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "startWireless",
+        "description": "Internal: fit a Wi-Fi card and restart the radio.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "readWireless",
+        "description": "Internal: read the Wi-Fi state of a device.",
         "inputSchema": {"type": "object", "properties": {}},
     },
 ]

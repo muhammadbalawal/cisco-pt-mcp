@@ -171,6 +171,16 @@
     getCommandLog:       ["deviceName", "limit"],
     startPcCommand:      ["deviceName", "command"],
     readPcOutput:        ["deviceName"],
+    startWireless:       ["deviceName"],
+    readWireless:        ["deviceName"],
+    saveNetwork:         ["path", "overwrite"],
+    openNetwork:         ["path", "discardCurrent"],
+    tracePing:           ["request"],
+    addNote:             ["text", "x", "y"],
+    drawZone:            ["label", "deviceNames", "color"],
+    removeDrawings:      ["ids"],
+    deviceProgram:       ["deviceName", "request"],
+    setInternetAccess:   ["enabled"],
     buildTopology:       ["devices", "links", "pcConfigs", "stopOnError"],
     // Developer mode only (see runcode.js); both refuse to run unless the
     // dev config file exists in Packet Tracer's user folder.
