@@ -106,6 +106,7 @@ class PTBridge:
             logger=False,
             engineio_logger=False,
             max_http_buffer_size=MAX_MESSAGE_BYTES,
+            transports=["websocket"],
         )
         self._app = web.Application()
         self._sio.attach(self._app)

@@ -9,6 +9,7 @@ import re
 import sys
 from pathlib import Path
 
+import aiohttp
 import mcp.types as mt
 import pytest
 import socketio
@@ -1045,6 +1046,20 @@ async def test_only_packet_tracer_can_connect(origin, agent, allowed):
         assert b.is_connected is allowed
     finally:
         await client.disconnect()
+        await b.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("headers", [{}, {"Origin": "null", "User-Agent": QT_AGENT}])
+async def test_only_websocket_connections_are_accepted(headers):
+    b = bridge.PTBridge(port=17545)
+    await b.start()
+    url = "http://127.0.0.1:17545/socket.io/?EIO=4&transport=polling"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, headers=headers) as response:
+                assert response.status == 400
+    finally:
         await b.stop()
 
 
