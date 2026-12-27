@@ -2,6 +2,8 @@
 
 <!-- mcp-name: io.github.muhammadbalawal/cisco-pt-mcp -->
 
+[![cisco-pt-mcp on Glama](https://glama.ai/mcp/servers/muhammadbalawal/cisco-pt-mcp/badges/score.svg)](https://glama.ai/mcp/servers/muhammadbalawal/cisco-pt-mcp)
+
 Let AI clients control a running Cisco Packet Tracer instance. Open source.
 
 ![Demo](https://raw.githubusercontent.com/muhammadbalawal/cisco-pt-mcp/main/docs/demo.gif)
