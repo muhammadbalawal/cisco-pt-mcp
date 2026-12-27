@@ -78,6 +78,15 @@ def use_window(window: int | None) -> Iterator[None]:
         _window.reset(token)
 
 
+def _is_packet_tracer(environ: Mapping[str, Any]) -> bool:
+    origin = environ.get("HTTP_ORIGIN")
+    if not origin:
+        return True
+    if origin.lower().startswith(("http:", "https:")):
+        return False
+    return "QtWebEngine" in environ.get("HTTP_USER_AGENT", "")
+
+
 class PTBridge:
     """Async Socket.IO server that proxies MCP tool calls to the PT extension."""
 
@@ -91,7 +100,6 @@ class PTBridge:
         self.port = port
         self.tool_timeout = tool_timeout
 
-        # cors_allowed_origins="*" is safe — the listener is bound to loopback.
         self._sio = socketio.AsyncServer(
             async_mode="aiohttp",
             cors_allowed_origins="*",
@@ -169,7 +177,13 @@ class PTBridge:
         sio = self._sio
 
         @sio.event
-        async def connect(sid: str, environ: dict, auth: Any = None) -> None:
+        async def connect(sid: str, environ: dict, auth: Any = None) -> bool | None:
+            if not _is_packet_tracer(environ):
+                log.warning(
+                    "refused a connection from %r: not Packet Tracer",
+                    environ.get("HTTP_ORIGIN"),
+                )
+                return False
             log.info("PT extension connected sid=%s", sid)
             window = next(n for n in itertools.count(1) if n not in self._sids)
             self._sids[window] = sid

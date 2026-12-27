@@ -8,6 +8,8 @@ def resolve_pkt_path(path: Any) -> str:
     raw = path.strip() if isinstance(path, str) else ""
     if not raw:
         raise ValueError("path is required, e.g. ~/Documents/lab3.pkt")
+    if len(raw) > 1 and raw[0] in "/\\" and raw[1] in "/\\":
+        raise ValueError("path must be on this computer, not a network share")
     full = Path(raw).expanduser()
     if not full.is_absolute():
         raise ValueError(f"path must be a full path, e.g. ~/Documents/{full.name}")

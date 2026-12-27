@@ -1011,3 +1011,52 @@ def test_every_tool_accepts_a_window():
         if tool.name != "listWindows":
             assert "window" in tool.inputSchema["properties"], tool.name
             assert "window" not in tool.inputSchema.get("required", [])
+
+
+QT_AGENT = "Mozilla/5.0 QtWebEngine/6.8.7 Chrome/130.0.0.0 Safari/537.36"
+CHROME_AGENT = "Mozilla/5.0 Chrome/130.0.0.0 Safari/537.36"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("origin", "agent", "allowed"),
+    [
+        ("pt-sm:", QT_AGENT, True),
+        ("null", QT_AGENT, True),
+        ("https://evil.example", CHROME_AGENT, False),
+        ("https://evil.example", QT_AGENT, False),
+        ("null", CHROME_AGENT, False),
+        ("file://", CHROME_AGENT, False),
+    ],
+)
+async def test_only_packet_tracer_can_connect(origin, agent, allowed):
+    b = bridge.PTBridge(port=17544)
+    await b.start()
+    client = socketio.AsyncClient(reconnection=False)
+    try:
+        try:
+            await client.connect(
+                "http://127.0.0.1:17544",
+                headers={"Origin": origin, "User-Agent": agent},
+                transports=["websocket"],
+            )
+        except socketio.exceptions.ConnectionError:
+            pass
+        assert b.is_connected is allowed
+    finally:
+        await client.disconnect()
+        await b.stop()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "\\\\evil.example\\share\\lab.pkt",
+        "//evil.example/share/lab.pkt",
+        "/\\evil.example\\share\\lab.pkt",
+        "\\\\?\\UNC\\evil.example\\share\\lab.pkt",
+    ],
+)
+def test_network_share_paths_are_refused(path):
+    with pytest.raises(ValueError, match="network share"):
+        files.resolve_pkt_path(path)
