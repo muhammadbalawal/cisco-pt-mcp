@@ -64,6 +64,17 @@ args = ["cisco-pt-mcp"]
 
 Click **Extensions → Packet Tracer MCP** to open the bridge window, then start your MCP client. The status pill flips to `connected` within a second. Start prompting.
 
+### Update
+
+Update both parts. New tools need the new extension.
+
+1. Run `uvx cisco-pt-mcp@latest --help` once. Without `@latest`, `uvx` can keep using the version it downloaded before.
+2. Download the new [`cisco-pt-mcp.pts`](https://github.com/muhammadbalawal/cisco-pt-mcp/raw/main/extension/cisco-pt-mcp.pts).
+3. In Packet Tracer, go to **Extensions → Scripting → Configure PT Script Modules…**, remove the old module and add the new file.
+4. Restart Packet Tracer and your MCP client.
+
+If you are on a version older than 0.2.1, please update. Older versions let any website open in your browser connect to the bridge.
+
 ### Configuration
 
 The defaults work for most setups. These environment variables can be set in your MCP client's server config:
@@ -82,7 +93,7 @@ The defaults work for most setups. These environment variables can be set in you
 
 | Tool | Description |
 |---|---|
-| `addDevice` | Drop a device onto the canvas: routers, switches, access points, Wi-Fi routers, firewalls, modems, PCs, laptops, phones and more (29 models) |
+| `addDevice` | Drop a device onto the canvas: routers, switches, access points, Wi-Fi routers, firewalls, modems, PCs, laptops, phones, smart home devices and more (46 models) |
 | `addModule` | Install an interface module into a device slot |
 | `addLink` | Connect two devices with a cable |
 | `removeDevice` | Delete one or more devices |
