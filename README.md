@@ -64,6 +64,17 @@ args = ["cisco-pt-mcp"]
 
 Click **Extensions → Packet Tracer MCP** to open the bridge window, then start your MCP client. The status pill flips to `connected` within a second. Start prompting.
 
+### Not connecting?
+
+The bridge port (7531) is opened by the Python server, not by Packet Tracer, and the server only runs while your MCP client is running.
+
+1. Restart your MCP client after adding the server, then check that it lists `cisco-pt-mcp` as connected (`/mcp` in Claude Code).
+2. Run `uvx cisco-pt-mcp@latest --help` in a terminal. If it prints an error, the server cannot start.
+3. Open **Extensions → Packet Tracer MCP** and leave the window open. Its Activity list shows connection errors.
+4. Use one MCP client at a time. Only one server can hold the port.
+
+Tested with Packet Tracer 9.0.1. If it still does not connect, [open an issue](https://github.com/muhammadbalawal/cisco-pt-mcp/issues) with your Packet Tracer version and a screenshot of the window.
+
 ### Update
 
 Update both parts. New tools need the new extension.
