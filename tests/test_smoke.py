@@ -419,6 +419,15 @@ def test_package_version_matches_pyproject():
     assert __version__ == match.group(1)
 
 
+def test_registry_file_matches_the_package():
+    root = Path(__file__).resolve().parent.parent
+    entry = json.loads((root / "server.json").read_text())
+    package = entry["packages"][0]
+    assert entry["version"] == package["version"] == __version__
+    assert package["identifier"] == "cisco-pt-mcp"
+    assert f"<!-- mcp-name: {entry['name']} -->" in (root / "README.md").read_text()
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process lookup")
 def test_watchdog_finds_ancestors():
     if os.getppid() <= 1:

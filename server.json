@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.muhammadbalawal/cisco-pt-mcp",
+  "title": "Cisco Packet Tracer MCP",
+  "description": "Build, configure and troubleshoot networks in a running Cisco Packet Tracer.",
+  "repository": {
+    "url": "https://github.com/muhammadbalawal/cisco-pt-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://muhammadbalawal.github.io/cisco-pt-mcp/",
+  "version": "0.2.2",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "cisco-pt-mcp",
+      "version": "0.2.2",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
