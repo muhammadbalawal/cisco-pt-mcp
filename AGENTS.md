@@ -83,7 +83,7 @@ Dev mode is off unless `cisco-pt-mcp-dev.json` exists in Packet Tracer's user fo
 
 ## Releasing
 
-The version is set in both `pyproject.toml` and `mcp_server/__init__.py`, and a test checks that they match. Pushing a `v*` tag publishes to PyPI (`.github/workflows/publish.yml`).
+The version is set in `pyproject.toml`, `mcp_server/__init__.py`, and `server.json` (twice), and tests check that they match. Pushing a `v*` tag publishes to PyPI and then to the official MCP registry (`.github/workflows/publish.yml`).
 
 ## Rules
 
